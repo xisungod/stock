@@ -130,6 +130,22 @@ def test_triangle_keeps_its_edges_after_another_confirmed_touch():
     assert triangle["direction"] == "up" and triangle["end"] == 48
 
 
+def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
+    """突破日收盘高出 20 日均线超过 10% 时不当确认。下一天回到 10% 以内，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 13.5
+    close[89] = 12.5
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, max_close_above_ma_pct=0.10)
+    assert waited and waited[0]["entry"] == 89
+    moderate = close.copy()
+    moderate[89] = 11.5
+    skipped = find_triangles(pivots, moderate, max_close_above_ma_pct=0.10)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_formation_volume_rejects_a_louder_consolidation():
     """形成期均量高于前一段等长均量时，这组边界不成立。更安静的形成期仍成立。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))

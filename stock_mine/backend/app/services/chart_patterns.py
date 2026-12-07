@@ -99,6 +99,18 @@ def find_w_bottoms(piv: list[dict[str, Any]], close: np.ndarray) -> list[dict[st
     return out
 
 
+def _close_within_ma(close: np.ndarray, index: int, limit: float) -> bool:
+    """收盘不超过截至当天的 20 日均线乘以 (1 + limit)。历史不足或价格缺失时不放行。"""
+    if index < 19:
+        return False
+    window = close[index - 19:index + 1]
+    if np.any(~np.isfinite(window)):
+        return False
+    average = float(window.mean())
+    spot = float(close[index])
+    return bool(np.isfinite(spot) and average > 0 and spot <= average * (1 + limit) + 1e-9)
+
+
 def find_triangles(
     piv: list[dict[str, Any]],
     close: np.ndarray,
@@ -116,6 +128,7 @@ def find_triangles(
     max_height_pct: float | None = None,
     volume: np.ndarray | None = None,
     max_formation_volume_ratio: float | None = None,
+    max_close_above_ma_pct: float | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -138,6 +151,10 @@ def find_triangles(
         raise ValueError("形成期量相对前一段的上限必须是正数")
     if max_formation_volume_ratio is not None and (volume is None or len(volume) != len(close)):
         raise ValueError("限制形成期缩量时必须提供与收盘等长的成交量")
+    if max_close_above_ma_pct is not None and (
+        not np.isfinite(max_close_above_ma_pct) or max_close_above_ma_pct <= 0 or max_close_above_ma_pct >= 1
+    ):
+        raise ValueError("确认日高出均线的上限必须在 (0, 1)")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
@@ -244,6 +261,9 @@ def find_triangles(
         last = min(bound, n - 1)
         for t in range(t0 + 1, last + 1):
             if close[t] > upper(t) * (1 + TRIANGLE_BREAK_PCT):
+                # 默认不看均线。打开后，这天收盘高出此前 20 根（含当天）均线太多，就不当确认，继续等后面的一天。
+                if max_close_above_ma_pct is not None and not _close_within_ma(close, t, max_close_above_ma_pct):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -365,6 +385,7 @@ def triangle_up_breakouts(
     min_height_pct: float | None = None,
     max_height_pct: float | None = None,
     max_formation_volume_ratio: float | None = None,
+    max_close_above_ma_pct: float | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -380,6 +401,7 @@ def triangle_up_breakouts(
     `descending_flat_pct` 默认关闭。打开后只留下降三角：上沿下降，下沿涨幅不超过该比例。
     `min_height_pct` / `max_height_pct` 默认关闭。打开后，第四个锚点确认时上下沿高度占收盘的比例必须落在这个区间。
     `max_formation_volume_ratio` 默认关闭。打开后，形成期均量不得超过前一段等长均量的该倍数。这不是确认日放量。
+    `max_close_above_ma_pct` 默认关闭。打开后，突破确认日收盘不得高出截至当天的 20 日均线超过该比例。更高的当天继续等。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -402,6 +424,7 @@ def triangle_up_breakouts(
         max_height_pct=max_height_pct,
         volume=volume,
         max_formation_volume_ratio=max_formation_volume_ratio,
+        max_close_above_ma_pct=max_close_above_ma_pct,
     ):
         entry = triangle.get("entry")
         if entry is None:
