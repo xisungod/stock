@@ -99,6 +99,22 @@ def find_w_bottoms(piv: list[dict[str, Any]], close: np.ndarray) -> list[dict[st
     return out
 
 
+def _close_inside_recent_range(high: np.ndarray, low: np.ndarray, close: np.ndarray, index: int, limit: float) -> bool:
+    """收盘不得高于近 20 日高低区间的给定位置。区间含当天。历史不足或高低相同则不放行。"""
+    if index < 19:
+        return False
+    highs = high[index - 19:index + 1]
+    lows = low[index - 19:index + 1]
+    if np.any(~np.isfinite(highs)) or np.any(~np.isfinite(lows)):
+        return False
+    top = float(highs.max())
+    bottom = float(lows.min())
+    spot = float(close[index])
+    if not np.isfinite(spot) or top <= bottom:
+        return False
+    return (spot - bottom) / (top - bottom) <= limit + 1e-12
+
+
 def _close_within_ma(close: np.ndarray, index: int, limit: float) -> bool:
     """收盘不超过截至当天的 20 日均线乘以 (1 + limit)。历史不足或价格缺失时不放行。"""
     if index < 19:
@@ -129,6 +145,7 @@ def find_triangles(
     volume: np.ndarray | None = None,
     max_formation_volume_ratio: float | None = None,
     max_close_above_ma_pct: float | None = None,
+    max_close_range_position: float | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -155,6 +172,14 @@ def find_triangles(
         not np.isfinite(max_close_above_ma_pct) or max_close_above_ma_pct <= 0 or max_close_above_ma_pct >= 1
     ):
         raise ValueError("确认日高出均线的上限必须在 (0, 1)")
+    if max_close_range_position is not None and (
+        not np.isfinite(max_close_range_position) or not 0 < max_close_range_position < 1
+    ):
+        raise ValueError("确认日在近期区间中的位置上限必须在 (0, 1)")
+    if max_close_range_position is not None and (
+        high is None or low is None or len(high) != len(close) or len(low) != len(close)
+    ):
+        raise ValueError("限制确认日区间位置时必须提供与收盘等长的最高价和最低价")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
@@ -263,6 +288,11 @@ def find_triangles(
             if close[t] > upper(t) * (1 + TRIANGLE_BREAK_PCT):
                 # 默认不看均线。打开后，这天收盘高出此前 20 根（含当天）均线太多，就不当确认，继续等后面的一天。
                 if max_close_above_ma_pct is not None and not _close_within_ma(close, t, max_close_above_ma_pct):
+                    continue
+                # 默认不看区间位置。打开后，收盘已经落在近 20 日高低区间的过高处，就不当确认，继续等。
+                if max_close_range_position is not None and not _close_inside_recent_range(
+                    high, low, close, t, max_close_range_position
+                ):
                     continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
@@ -386,6 +416,7 @@ def triangle_up_breakouts(
     max_height_pct: float | None = None,
     max_formation_volume_ratio: float | None = None,
     max_close_above_ma_pct: float | None = None,
+    max_close_range_position: float | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -402,6 +433,7 @@ def triangle_up_breakouts(
     `min_height_pct` / `max_height_pct` 默认关闭。打开后，第四个锚点确认时上下沿高度占收盘的比例必须落在这个区间。
     `max_formation_volume_ratio` 默认关闭。打开后，形成期均量不得超过前一段等长均量的该倍数。这不是确认日放量。
     `max_close_above_ma_pct` 默认关闭。打开后，突破确认日收盘不得高出截至当天的 20 日均线超过该比例。更高的当天继续等。
+    `max_close_range_position` 默认关闭。打开后，确认日收盘在近 20 日高低区间中的位置不得超过该值。0.80 表示不得落在上 20%。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -425,6 +457,7 @@ def triangle_up_breakouts(
         volume=volume,
         max_formation_volume_ratio=max_formation_volume_ratio,
         max_close_above_ma_pct=max_close_above_ma_pct,
+        max_close_range_position=max_close_range_position,
     ):
         entry = triangle.get("entry")
         if entry is None:
