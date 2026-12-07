@@ -130,6 +130,26 @@ def test_triangle_keeps_its_edges_after_another_confirmed_touch():
     assert triangle["direction"] == "up" and triangle["end"] == 48
 
 
+def test_formation_volume_rejects_a_louder_consolidation():
+    """形成期均量高于前一段等长均量时，这组边界不成立。更安静的形成期仍成立。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.6
+    loud = np.full(100, 1000.0)
+    loud[50:83] = 1600.0
+    quiet = np.full(100, 1000.0)
+    quiet[50:83] = 700.0
+    assert find_triangles(pivots, close, volume=loud) != []
+    assert find_triangles(pivots, close, volume=loud, max_formation_volume_ratio=1.0) == []
+    kept = find_triangles(pivots, close, volume=quiet, max_formation_volume_ratio=1.0)
+    assert kept and kept[0]["direction"] == "up"
+    early = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    early_close = np.full(55, 11.5)
+    early_close[48] = 12.6
+    assert find_triangles(early, early_close) != []
+    assert find_triangles(early, early_close, volume=np.full(55, 1000.0), max_formation_volume_ratio=1.0) == []
+
+
 def test_height_band_rejects_a_flat_channel_and_keeps_a_normal_one():
     """确认时上下沿只有约 2% 太扁。大约 10% 的高度留在 4%～15% 里。"""
     flat_close = np.full(60, 11.5)

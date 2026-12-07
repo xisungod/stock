@@ -114,6 +114,8 @@ def find_triangles(
     descending_flat_pct: float | None = None,
     min_height_pct: float | None = None,
     max_height_pct: float | None = None,
+    volume: np.ndarray | None = None,
+    max_formation_volume_ratio: float | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -130,6 +132,12 @@ def find_triangles(
             raise ValueError("形态高度必须在 [0, 1)")
     if min_height_pct is not None and max_height_pct is not None and min_height_pct > max_height_pct:
         raise ValueError("形态高度下限不能大于上限")
+    if max_formation_volume_ratio is not None and (
+        not np.isfinite(max_formation_volume_ratio) or max_formation_volume_ratio <= 0
+    ):
+        raise ValueError("形成期量相对前一段的上限必须是正数")
+    if max_formation_volume_ratio is not None and (volume is None or len(volume) != len(close)):
+        raise ValueError("限制形成期缩量时必须提供与收盘等长的成交量")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
@@ -214,6 +222,20 @@ def find_triangles(
             if (np.any(~np.isfinite(forming_high)) or np.any(~np.isfinite(forming_low))
                     or np.any(forming_high > upper(forming_days) * (1 + max_rail_deviation_pct))
                     or np.any(forming_low < lower(forming_days) * (1 - max_rail_deviation_pct))):
+                continue
+        # 默认不看量。打开后，两边重叠到第四个锚点确认的这段均量，不得超过紧挨在前面、等长的一段均量乘以该倍数。
+        # 只用到确认日为止的成交量，不含之后的突破日。历史不够、量缺失或更响的组合不成立，后面的峰谷可以另组。
+        if max_formation_volume_ratio is not None:
+            length = t0 - shared_start + 1
+            if length < 2 or shared_start < length:
+                continue
+            forming_volume = volume[shared_start:t0 + 1]
+            prior_volume = volume[shared_start - length:shared_start]
+            if (np.any(~np.isfinite(forming_volume)) or np.any(~np.isfinite(prior_volume))
+                    or np.any(forming_volume < 0) or np.any(prior_volume < 0)):
+                continue
+            prior_mean = float(prior_volume.mean())
+            if prior_mean <= 0 or float(forming_volume.mean()) > max_formation_volume_ratio * prior_mean + 1e-9:
                 continue
         item = {"pivots": four, "start": x0, "upper_start": a["idx"], "lower_start": d["idx"],
                 "detected": t0, "stop": e["price"] * (1 - BREAK_PCT),
@@ -342,6 +364,7 @@ def triangle_up_breakouts(
     descending_flat_pct: float | None = None,
     min_height_pct: float | None = None,
     max_height_pct: float | None = None,
+    max_formation_volume_ratio: float | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -356,6 +379,7 @@ def triangle_up_breakouts(
     `ascending_flat_pct` 默认关闭。打开后只留上升三角：下沿抬高，上沿跌幅不超过该比例。
     `descending_flat_pct` 默认关闭。打开后只留下降三角：上沿下降，下沿涨幅不超过该比例。
     `min_height_pct` / `max_height_pct` 默认关闭。打开后，第四个锚点确认时上下沿高度占收盘的比例必须落在这个区间。
+    `max_formation_volume_ratio` 默认关闭。打开后，形成期均量不得超过前一段等长均量的该倍数。这不是确认日放量。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -364,6 +388,7 @@ def triangle_up_breakouts(
     close = bars["close"].to_numpy(dtype=float)
     high = bars["high"].to_numpy(dtype=float)
     low = bars["low"].to_numpy(dtype=float)
+    volume = bars["volume"].to_numpy(dtype=float) if max_formation_volume_ratio is not None else None
     events = []
     for triangle in find_triangles(
         pattern_pivots(bars), close, edge_slack=edge_slack,
@@ -375,6 +400,8 @@ def triangle_up_breakouts(
         descending_flat_pct=descending_flat_pct,
         min_height_pct=min_height_pct,
         max_height_pct=max_height_pct,
+        volume=volume,
+        max_formation_volume_ratio=max_formation_volume_ratio,
     ):
         entry = triangle.get("entry")
         if entry is None:
