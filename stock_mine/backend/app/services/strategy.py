@@ -105,6 +105,9 @@ class StrategyConfig:
     min_pullback_depth_pct: float | None = None
     # 确认日收盘相对 MA 的上限。None 表示不限制已经涨离均线多远。
     max_close_above_ma_pct: float | None = None
+    # 确认日收盘在近 20 日高低区间中的位置上限。0.80 表示不得落在区间上 20%。
+    # None 表示不看这段位置。只用确认日及之前的 K 线。
+    max_close_range_position: float | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
     # legacy 为 min_line_strength）；更早的证据只保留展示。None 保留全历史计数的旧批次。
     max_event_age_bars: int | None = None
@@ -170,6 +173,9 @@ class StrategyConfig:
             value = getattr(self, name)
             if value is not None and (isinstance(value, bool) or not np.isfinite(value) or value <= 0):
                 raise ValueError(f"{name} must be positive or None")
+        position = self.max_close_range_position
+        if position is not None and (isinstance(position, bool) or not np.isfinite(position) or not 0 < position < 1):
+            raise ValueError("max_close_range_position must be in (0, 1) or None")
         age = self.max_event_age_bars
         if age is not None and (isinstance(age, bool) or not isinstance(age, (int, np.integer)) or age < 1):
             raise ValueError("max_event_age_bars must be a positive integer or None")
@@ -1497,6 +1503,7 @@ def _pullback_check(
 PULLBACK_CONDITIONS = (
     "in_window", "touched", "recovered", "not_extended", "shrink_vs_breakout",
     "held_line", "normal_volume_ok", "runup_ok", "depth_ok", "ma_extension_ok",
+    "range_position_ok",
 )
 
 
@@ -1534,10 +1541,32 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
             peak > 0 and (peak - low) / peak + 1e-12 >= cfg.min_pullback_depth_pct
         ),
         "ma_extension_ok": _close_not_extended_above_ma(df, close, cfg),
+        "range_position_ok": _close_not_high_in_range(df, close, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
     }
+
+
+RANGE_POSITION_BARS = 20
+
+
+def _close_not_high_in_range(df: pd.DataFrame, close: float, cfg: StrategyConfig) -> bool:
+    """确认日收盘不能落在近 20 日高低区间的过高位置。规则关闭时直接通过。
+
+    区间含确认日本身，不含之后的 K 线。历史不足 20 根、高低相同或价格缺失时不放行。
+    """
+    limit = cfg.max_close_range_position
+    if limit is None:
+        return True
+    if len(df) < RANGE_POSITION_BARS or not np.isfinite(close):
+        return False
+    recent = df.iloc[-RANGE_POSITION_BARS:]
+    high = float(recent["high"].astype(float).max())
+    low = float(recent["low"].astype(float).min())
+    if not np.isfinite(high) or not np.isfinite(low) or high <= low:
+        return False
+    return (close - low) / (high - low) <= limit + 1e-12
 
 
 def _close_not_extended_above_ma(df: pd.DataFrame, close: float, cfg: StrategyConfig) -> bool:
