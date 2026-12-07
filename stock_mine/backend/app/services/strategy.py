@@ -108,6 +108,8 @@ class StrategyConfig:
     # 确认日收盘在近 20 日高低区间中的位置上限。0.80 表示不得落在区间上 20%。
     # None 表示不看这段位置。只用确认日及之前的 K 线。
     max_close_range_position: float | None = None
+    # 确认日要求 5、10、20 日均线短的在上。False 表示不看这三条的排列。
+    require_ma_stack: bool = False
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
     # legacy 为 min_line_strength）；更早的证据只保留展示。None 保留全历史计数的旧批次。
     max_event_age_bars: int | None = None
@@ -1503,7 +1505,7 @@ def _pullback_check(
 PULLBACK_CONDITIONS = (
     "in_window", "touched", "recovered", "not_extended", "shrink_vs_breakout",
     "held_line", "normal_volume_ok", "runup_ok", "depth_ok", "ma_extension_ok",
-    "range_position_ok",
+    "range_position_ok", "ma_stack_ok",
 )
 
 
@@ -1542,6 +1544,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         ),
         "ma_extension_ok": _close_not_extended_above_ma(df, close, cfg),
         "range_position_ok": _close_not_high_in_range(df, close, cfg),
+        "ma_stack_ok": _moving_averages_stacked(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -1567,6 +1570,23 @@ def _close_not_high_in_range(df: pd.DataFrame, close: float, cfg: StrategyConfig
     if not np.isfinite(high) or not np.isfinite(low) or high <= low:
         return False
     return (close - low) / (high - low) <= limit + 1e-12
+
+
+def _moving_averages_stacked(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """5、10、20 日均线依次是短的在上。规则关闭时直接通过。
+
+    三条均线都只用截至信号日的收盘。历史不足 20 根或均线缺失时不放行。
+    """
+    if not cfg.require_ma_stack:
+        return True
+    close = df["close"].astype(float)
+    if len(close) < 20:
+        return False
+    averages = [float(close.iloc[-period:].mean()) for period in (5, 10, 20)]
+    if not all(np.isfinite(value) and value > 0 for value in averages):
+        return False
+    short, middle, long = averages
+    return short > middle > long
 
 
 def _close_not_extended_above_ma(df: pd.DataFrame, close: float, cfg: StrategyConfig) -> bool:
