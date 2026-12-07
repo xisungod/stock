@@ -110,6 +110,8 @@ class StrategyConfig:
     max_close_range_position: float | None = None
     # 确认日要求 5、10、20 日均线短的在上。False 表示不看这三条的排列。
     require_ma_stack: bool = False
+    # 上穿时，线上最新一个点不得早于这么多根。None 表示线不过期。
+    max_line_staleness_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
     # legacy 为 min_line_strength）；更早的证据只保留展示。None 保留全历史计数的旧批次。
     max_event_age_bars: int | None = None
@@ -181,6 +183,9 @@ class StrategyConfig:
         age = self.max_event_age_bars
         if age is not None and (isinstance(age, bool) or not isinstance(age, (int, np.integer)) or age < 1):
             raise ValueError("max_event_age_bars must be a positive integer or None")
+        stale = self.max_line_staleness_bars
+        if stale is not None and (isinstance(stale, bool) or not isinstance(stale, (int, np.integer)) or stale < 1):
+            raise ValueError("max_line_staleness_bars must be a positive integer or None")
         if self.market_filter not in MARKET_FILTERS:
             raise ValueError("unknown market_filter")
 

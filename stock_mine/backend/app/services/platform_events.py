@@ -133,6 +133,17 @@ class Platform:
     last_state: str = "candidate"
 
 
+def _line_is_fresh(snapshot: dict[str, Any], index: int, limit: int | None) -> bool:
+    """上穿这一天，线上最新一个点不能早于 limit 根。不设期限时直接通过。"""
+    if limit is None:
+        return True
+    points = [*snapshot.get("resistance_points", []), *snapshot.get("support_points", [])]
+    if not points:
+        return False
+    last = max(int(point["pivot_index"]) for point in points)
+    return index - last <= limit
+
+
 class PlatformEngine:
     def __init__(self, code: str, name: str, frame: pd.DataFrame, cfg):
         self.code, self.name, self.frame, self.cfg = code, name, frame, cfg
@@ -428,6 +439,9 @@ class PlatformEngine:
         if snapshot is None or snapshot["usable_after_index"] >= index:
             return
         if observation is None and platform.can_start and previous <= snapshot["price"] < close:
+            # 线上最新一个点太旧，这次上穿不算。不占用这条线，后面的新点仍可以重画。
+            if not _line_is_fresh(snapshot, index, self.cfg.max_line_staleness_bars):
+                return
             observation = platform.observation = Observation(copy.deepcopy(snapshot), index)
             platform.last_state = "breakout_observation"
             platform.can_start = False
