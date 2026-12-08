@@ -91,6 +91,14 @@ def triangle_pivots(*touches):
             for kind, index, price in touches]
 
 
+def test_zero_edge_slack_rejects_a_slightly_rising_upper_rail():
+    rising = triangle_pivots(("P", 0, 13.0), ("V", 8, 10.0), ("P", 30, 13.05), ("V", 50, 11.6))
+    close = np.full(70, 11.8)
+    close[56] = 14.0
+    assert find_triangles(rising, close) != []
+    assert find_triangles(rising, close, edge_slack=0.0) == []
+
+
 def test_triangle_rejects_a_support_anchor_from_the_prior_rally():
     pivots = triangle_pivots(("V", 0, 10.0), ("P", 40, 20.0), ("V", 45, 16.0), ("P", 50, 20.0))
     close = np.linspace(10.0, 20.0, 56)
@@ -120,6 +128,268 @@ def test_triangle_keeps_its_edges_after_another_confirmed_touch():
     (triangle,) = find_triangles(pivots, close)
     assert triangle["detected"] == 42
     assert triangle["direction"] == "up" and triangle["end"] == 48
+
+
+def test_breakout_range_skips_a_high_close_and_keeps_a_later_one():
+    """确认日收盘落在近 20 日区间上 20% 时不当确认。下一天回到区间中部，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    high = np.full(100, 12.0)
+    low = np.full(100, 11.0)
+    close[88], high[88] = 13.8, 14.0
+    close[89], high[89] = 12.2, 12.3
+    default = find_triangles(pivots, close, high=high, low=low)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, high=high, low=low, max_close_range_position=0.80)
+    assert waited and waited[0]["entry"] == 89
+    stalled = close.copy()
+    stalled[89] = 11.5
+    skipped = find_triangles(pivots, stalled, high=high, low=low, max_close_range_position=0.80)
+    assert all(item.get("entry") is None for item in skipped)
+
+
+def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
+    """突破日收盘高出 20 日均线超过 10% 时不当确认。下一天回到 10% 以内，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 13.5
+    close[89] = 12.5
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, max_close_above_ma_pct=0.10)
+    assert waited and waited[0]["entry"] == 89
+    moderate = close.copy()
+    moderate[89] = 11.5
+    skipped = find_triangles(pivots, moderate, max_close_above_ma_pct=0.10)
+    assert all(item.get("entry") is None for item in skipped)
+
+
+def test_bearish_breakout_waits_for_a_day_that_closes_above_the_open():
+    """确认日收盘不高于开盘时不当确认。下一天收阳并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 13.5
+    close[89] = 12.5
+    opened = close.copy()
+    opened[88] = 13.8
+    opened[89] = 12.0
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, open_=opened, require_bullish_breakout=True)
+    assert waited and waited[0]["entry"] == 89
+    both = opened.copy()
+    both[89] = 12.8
+    skipped = find_triangles(pivots, close, open_=both, require_bullish_breakout=True)
+    assert all(item.get("entry") is None for item in skipped)
+
+
+def test_mild_clearance_waits_for_a_close_one_percent_above_the_rail():
+    """收盘只高出上沿 0.5%～1% 时不当确认。下一天超过 1%，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.13
+    close[89] = 12.20
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, min_up_break_pct=0.01)
+    assert waited and waited[0]["entry"] == 89
+    mild = close.copy()
+    mild[89] = 12.13
+    skipped = find_triangles(pivots, mild, min_up_break_pct=0.01)
+    assert all(item.get("entry") is None for item in skipped)
+
+
+def test_flat_averages_wait_for_a_day_when_all_three_are_rising():
+    """确认日有一条均线没有抬高时不当确认。下一天三条都抬高，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.linspace(14.0, 11.0, 100)
+    close[88] = 13.2
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    skipped = find_triangles(pivots, close, require_breakout_ma_slopes=True)
+    assert all(item.get("entry") is None for item in skipped)
+    lifted = close.copy()
+    lifted[89:] = np.linspace(13.3, 14.2, 11)
+    waited = find_triangles(pivots, lifted, require_breakout_ma_slopes=True)
+    assert waited and waited[0]["entry"] == 89
+
+
+def test_unstuck_averages_wait_for_a_day_with_the_short_average_on_top():
+    """确认日均线没有短的在上时不当确认。下一天排好了，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.linspace(14.0, 11.0, 100)
+    close[88] = 13.2
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited_close = close.copy()
+    waited_close[89] = 13.4
+    waited = find_triangles(pivots, waited_close, require_breakout_ma_stack=True)
+    assert waited and waited[0]["entry"] == 89
+    skipped = find_triangles(pivots, close, require_breakout_ma_stack=True)
+    assert all(item.get("entry") is None for item in skipped)
+
+
+def test_breakout_quieter_than_the_formation_waits_for_a_louder_day():
+    """确认日量低于形成期均量的 1.2 倍时不当确认。下一天够量，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 13.5
+    close[89] = 12.5
+    volume = np.full(100, 1000.0)
+    volume[88] = 1100.0
+    volume[89] = 1300.0
+    default = find_triangles(pivots, close, volume=volume)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, volume=volume, min_breakout_formation_volume_ratio=1.2)
+    assert waited and waited[0]["entry"] == 89
+    quiet = volume.copy()
+    quiet[89] = 1100.0
+    skipped = find_triangles(pivots, close, volume=quiet, min_breakout_formation_volume_ratio=1.2)
+    assert all(item.get("entry") is None for item in skipped)
+
+
+def test_quiet_breakout_waits_for_a_day_at_least_as_loud_as_the_average():
+    """确认日量低于前 10 日均量时不当确认。下一天不低于均量，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 13.5
+    close[89] = 12.5
+    volume = np.full(100, 1000.0)
+    volume[88] = 400.0
+    volume[89] = 1500.0
+    default = find_triangles(pivots, close, volume=volume)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, volume=volume, min_breakout_volume_ratio=1.0)
+    assert waited and waited[0]["entry"] == 89
+    quiet = volume.copy()
+    quiet[89] = 400.0
+    skipped = find_triangles(pivots, close, volume=quiet, min_breakout_volume_ratio=1.0)
+    assert all(item.get("entry") is None for item in skipped)
+
+
+def test_second_half_volume_rejects_a_louder_finish():
+    """形成期后半段比前半段更响时，这组边界不成立。后半段更安静的仍成立。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.6
+    loud = np.full(100, 1000.0)
+    loud[66:83] = 1600.0
+    quiet = np.full(100, 1000.0)
+    quiet[66:83] = 600.0
+    assert find_triangles(pivots, close, volume=loud) != []
+    assert find_triangles(pivots, close, volume=loud, max_formation_half_volume_ratio=1.0) == []
+    kept = find_triangles(pivots, close, volume=quiet, max_formation_half_volume_ratio=1.0)
+    assert kept and kept[0]["direction"] == "up"
+
+
+def test_formation_volume_rejects_a_louder_consolidation():
+    """形成期均量高于前一段等长均量时，这组边界不成立。更安静的形成期仍成立。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.6
+    loud = np.full(100, 1000.0)
+    loud[50:83] = 1600.0
+    quiet = np.full(100, 1000.0)
+    quiet[50:83] = 700.0
+    assert find_triangles(pivots, close, volume=loud) != []
+    assert find_triangles(pivots, close, volume=loud, max_formation_volume_ratio=1.0) == []
+    kept = find_triangles(pivots, close, volume=quiet, max_formation_volume_ratio=1.0)
+    assert kept and kept[0]["direction"] == "up"
+    early = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    early_close = np.full(55, 11.5)
+    early_close[48] = 12.6
+    assert find_triangles(early, early_close) != []
+    assert find_triangles(early, early_close, volume=np.full(55, 1000.0), max_formation_volume_ratio=1.0) == []
+
+
+def test_height_band_rejects_a_flat_channel_and_keeps_a_normal_one():
+    """确认时上下沿只有约 2% 太扁。大约 10% 的高度留在 4%～15% 里。"""
+    flat_close = np.full(60, 11.5)
+    flat_close[48] = 12.8
+    flat = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.4), ("V", 40, 11.4))
+    assert find_triangles(flat, flat_close) != []
+    assert find_triangles(flat, flat_close, min_height_pct=0.04, max_height_pct=0.15) == []
+    normal_close = np.full(55, 11.5)
+    normal_close[48] = 12.6
+    normal = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    assert find_triangles(normal, normal_close, min_height_pct=0.04, max_height_pct=0.15) != []
+
+
+def test_descending_flat_keeps_a_level_base_and_rejects_a_rising_one():
+    """下沿抬高约 9% 时默认仍认定；下降三角要求下沿涨幅不超过 3%，且上沿下降。"""
+    close = np.full(55, 11.5)
+    close[48] = 12.6
+    rising_base = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    assert find_triangles(rising_base, close) != []
+    assert find_triangles(rising_base, close, descending_flat_pct=0.03) == []
+    level_base = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.4), ("V", 40, 10.2))
+    level_close = np.full(55, 11.0)
+    level_close[48] = 13.0
+    assert find_triangles(level_base, level_close, descending_flat_pct=0.03) != []
+
+
+def test_ascending_flat_keeps_a_nearly_level_top_and_rejects_a_falling_one():
+    """上沿跌约 3.1% 时默认仍认定；3% 走平上限不认。上沿跌约 2.3% 且下沿抬高才留下。"""
+    close = np.full(55, 11.5)
+    close[48] = 12.6
+    falling = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    assert find_triangles(falling, close) != []
+    assert find_triangles(falling, close, ascending_flat_pct=0.03) == []
+    flat = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.7), ("V", 40, 10.9))
+    assert find_triangles(flat, close, ascending_flat_pct=0.03) != []
+
+
+def test_ten_bars_to_apex_rejects_a_triangle_about_to_close():
+    """确认日离顶点只剩一两根时，默认仍可突破。要求至少还剩 10 根时，这组边界不成立。"""
+    tight = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 11.9))
+    tight_close = np.full(50, 12.05)
+    tight_close[43] = 12.4
+    assert find_triangles(tight, tight_close) != []
+    assert find_triangles(tight, tight_close, min_bars_to_apex=10) == []
+    roomy = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    roomy_close = np.full(55, 11.5)
+    roomy_close[48] = 12.2
+    assert find_triangles(roomy, roomy_close, min_bars_to_apex=10) != []
+
+
+def test_symmetric_balance_rejects_a_nearly_flat_lower_rail():
+    """下沿几乎走平时，默认仍认定。较陡一边不得超过较缓一边的 2 倍时，这组边界不成立。"""
+    tilted = triangle_pivots(("P", 0, 16.0), ("V", 10, 10.0), ("P", 30, 13.5), ("V", 55, 10.8))
+    close = np.full(70, 11.0)
+    close[59] = 11.6
+    assert find_triangles(tilted, close) != []
+    assert find_triangles(tilted, close, max_slope_balance=2.0) == []
+    balanced = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    balanced_close = np.full(55, 11.5)
+    balanced_close[48] = 12.2
+    assert find_triangles(balanced, balanced_close, max_slope_balance=2.0) != []
+
+
+def test_span_window_rejects_a_consolidation_longer_than_sixty_bars():
+    """四个锚点跨度 80 根时，默认仍认定；收到 20～60 根后这组边界不成立。"""
+    pivots = triangle_pivots(("P", 0, 13.0), ("V", 20, 10.0), ("P", 50, 12.5), ("V", 80, 11.2))
+    close = np.full(100, 11.5)
+    close[85] = 12.5
+    assert find_triangles(pivots, close) != []
+    assert find_triangles(pivots, close, min_span_bars=20, max_span_bars=60) == []
+    short = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    short_close = np.full(55, 11.5)
+    short_close[48] = 12.2
+    assert find_triangles(short, short_close, min_span_bars=20, max_span_bars=60) != []
+
+
+def test_rail_deviation_rejects_a_high_above_the_upper_rail():
+    """收盘留在轨道内时，默认仍认定。最高价高出上沿超过 0.5% 时，这组边界不成立。"""
+    pivots = triangle_pivots(("P", 0, 13.0), ("V", 10, 10.0), ("P", 20, 12.6), ("V", 40, 10.9))
+    close = np.full(55, 11.5)
+    close[48] = 12.2
+    high = close * 1.002
+    low = close * 0.998
+    high[30] = 12.4 * 1.02  # 第 30 根上沿是 12.4，最高价高出 2%。
+    assert find_triangles(pivots, close, high=high, low=low) != []
+    assert find_triangles(pivots, close, high=high, low=low, max_rail_deviation_pct=0.005) == []
+    high[30] = 12.4 * 1.003
+    assert find_triangles(pivots, close, high=high, low=low, max_rail_deviation_pct=0.005) != []
 
 
 def test_triangle_rejects_a_close_outside_the_channel_during_formation():

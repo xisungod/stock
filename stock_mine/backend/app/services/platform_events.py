@@ -133,6 +133,17 @@ class Platform:
     last_state: str = "candidate"
 
 
+def _line_is_fresh(snapshot: dict[str, Any], index: int, limit: int | None) -> bool:
+    """上穿这一天，线上最新一个点不能早于 limit 根。不设期限时直接通过。"""
+    if limit is None:
+        return True
+    points = [*snapshot.get("resistance_points", []), *snapshot.get("support_points", [])]
+    if not points:
+        return False
+    last = max(int(point["pivot_index"]) for point in points)
+    return index - last <= limit
+
+
 class PlatformEngine:
     def __init__(self, code: str, name: str, frame: pd.DataFrame, cfg):
         self.code, self.name, self.frame, self.cfg = code, name, frame, cfg
@@ -238,11 +249,20 @@ class PlatformEngine:
 
     def _register(self, event: ValidationEvent, index: int, owner: Platform | None = None):
         raw = self._remember_event(event)
+        if owner is not None and self._line_already_drawn(owner):
+            owner.rejected.append({
+                "date": self.dates[index], "reason": "line_already_drawn",
+                "episode_id": event.episode_id, "max_high": event.max_high, "min_low": event.min_low,
+            })
+            owner.rejected = owner.rejected[-16:]
+            return
         if owner is None:
             # Raw turns remain immutable evidence, but a managed price-band trial
             # supplies the contribution only after its entire reaction is known.
             governed = False
             for platform in self.platforms:
+                if self._line_already_drawn(platform):
+                    continue
                 trial = self._covering_trial(platform, event)
                 if trial is not None and platform.band.can_expand(event.price):
                     trial.local_event_ids.add(event.key)
@@ -271,6 +291,8 @@ class PlatformEngine:
         same_trial = False
         for position, platform in enumerate(self.platforms):
             if owner is not None and platform is not owner:
+                continue
+            if self._line_already_drawn(platform):
                 continue
             if not platform.band.can_expand(event.price):
                 continue
@@ -326,6 +348,10 @@ class PlatformEngine:
         self._snapshot(platform, index)
         if platform.snapshot:
             platform.last_state = platform.snapshot["platform_state"]
+
+    def _line_already_drawn(self, platform: Platform) -> bool:
+        """第一次凑满确认点数之后，这条线不再接收新点。两点候选还不算画成。"""
+        return bool(self.cfg.freeze_line_after_draw and platform.confirmed is not None)
 
     def _end_trial(self, platform: Platform, index: int, status: str):
         trial = platform.probe
@@ -417,7 +443,11 @@ class PlatformEngine:
         maximum = self.cfg.max_pullback_days or self.cfg.pullback_window
         if observation:
             price = observation.snapshot["price"]
-            if close < price * (1 - self.cfg.max_intervening_close_break_pct):
+            # 突破还没确认时仍用 1.5%。确认之后可以单独收紧：收盘再明显跌破，这次突破作废。
+            limit = self.cfg.max_intervening_close_break_pct
+            if observation.breakout is not None and self.cfg.max_post_breakout_close_break_pct is not None:
+                limit = min(limit, self.cfg.max_post_breakout_close_break_pct)
+            if close < price * (1 - limit):
                 self._invalidate(platform, index, "close_broke_frozen_line")
                 return
             origin = observation.breakout["index"] if observation.breakout else observation.started
@@ -428,6 +458,9 @@ class PlatformEngine:
         if snapshot is None or snapshot["usable_after_index"] >= index:
             return
         if observation is None and platform.can_start and previous <= snapshot["price"] < close:
+            # 线上最新一个点太旧，这次上穿不算。不占用这条线，后面的新点仍可以重画。
+            if not _line_is_fresh(snapshot, index, self.cfg.max_line_staleness_bars):
+                return
             observation = platform.observation = Observation(copy.deepcopy(snapshot), index)
             platform.last_state = "breakout_observation"
             platform.can_start = False
