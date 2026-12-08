@@ -116,6 +116,8 @@ class StrategyConfig:
     max_line_staleness_bars: int | None = None
     # 线第一次凑满确认点数后就固定，后面的点不再并入这条线。False 表示仍可加点重画。
     freeze_line_after_draw: bool = False
+    # 突破确认之后、回踩确认之前，收盘低于线超过该比例则这次突破作废。None 仍用 1.5% 的统一跌破线。
+    max_post_breakout_close_break_pct: float | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
     # legacy 为 min_line_strength）；更早的证据只保留展示。None 保留全历史计数的旧批次。
     max_event_age_bars: int | None = None
@@ -192,6 +194,11 @@ class StrategyConfig:
             raise ValueError("max_line_staleness_bars must be a positive integer or None")
         if not isinstance(self.freeze_line_after_draw, bool):
             raise ValueError("freeze_line_after_draw must be a bool")
+        post_break = self.max_post_breakout_close_break_pct
+        if post_break is not None and (
+            isinstance(post_break, bool) or not np.isfinite(post_break) or not 0 < post_break < 1
+        ):
+            raise ValueError("max_post_breakout_close_break_pct must be in (0, 1) or None")
         if self.market_filter not in MARKET_FILTERS:
             raise ValueError("unknown market_filter")
 

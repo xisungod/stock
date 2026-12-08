@@ -443,7 +443,11 @@ class PlatformEngine:
         maximum = self.cfg.max_pullback_days or self.cfg.pullback_window
         if observation:
             price = observation.snapshot["price"]
-            if close < price * (1 - self.cfg.max_intervening_close_break_pct):
+            # 突破还没确认时仍用 1.5%。确认之后可以单独收紧：收盘再明显跌破，这次突破作废。
+            limit = self.cfg.max_intervening_close_break_pct
+            if observation.breakout is not None and self.cfg.max_post_breakout_close_break_pct is not None:
+                limit = min(limit, self.cfg.max_post_breakout_close_break_pct)
+            if close < price * (1 - limit):
                 self._invalidate(platform, index, "close_broke_frozen_line")
                 return
             origin = observation.breakout["index"] if observation.breakout else observation.started
