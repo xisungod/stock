@@ -110,6 +110,8 @@ class StrategyConfig:
     max_close_range_position: float | None = None
     # 确认日要求 5、10、20 日均线短的在上。False 表示不看这三条的排列。
     require_ma_stack: bool = False
+    # 确认日要求 5、10、20 日均线在 ma_slope_days 内各自向上。False 表示不看这三条的斜率。
+    require_ma_slopes: bool = False
     # 上穿时，线上最新一个点不得早于这么多根。None 表示线不过期。
     max_line_staleness_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
@@ -1510,7 +1512,7 @@ def _pullback_check(
 PULLBACK_CONDITIONS = (
     "in_window", "touched", "recovered", "not_extended", "shrink_vs_breakout",
     "held_line", "normal_volume_ok", "runup_ok", "depth_ok", "ma_extension_ok",
-    "range_position_ok", "ma_stack_ok",
+    "range_position_ok", "ma_stack_ok", "ma_slopes_ok",
 )
 
 
@@ -1550,6 +1552,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "ma_extension_ok": _close_not_extended_above_ma(df, close, cfg),
         "range_position_ok": _close_not_high_in_range(df, close, cfg),
         "ma_stack_ok": _moving_averages_stacked(df, cfg),
+        "ma_slopes_ok": _moving_averages_rising(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -1575,6 +1578,25 @@ def _close_not_high_in_range(df: pd.DataFrame, close: float, cfg: StrategyConfig
     if not np.isfinite(high) or not np.isfinite(low) or high <= low:
         return False
     return (close - low) / (high - low) <= limit + 1e-12
+
+
+def _moving_averages_rising(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """5、10、20 日均线在斜率窗口内都要高于窗口起点。规则关闭时直接通过。
+
+    每条均线只用截至信号日的收盘。历史不够或任一均线没有抬高时不放行。
+    """
+    if not cfg.require_ma_slopes:
+        return True
+    close = df["close"].astype(float)
+    lag = cfg.ma_slope_days
+    if lag < 1 or len(close) < 20 + lag:
+        return False
+    for period in (5, 10, 20):
+        now = float(close.iloc[-period:].mean())
+        before = float(close.iloc[-period - lag:-lag].mean())
+        if not (np.isfinite(now) and np.isfinite(before) and now > before):
+            return False
+    return True
 
 
 def _moving_averages_stacked(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
