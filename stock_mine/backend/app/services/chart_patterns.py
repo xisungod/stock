@@ -147,6 +147,7 @@ def find_triangles(
     max_formation_half_volume_ratio: float | None = None,
     max_close_above_ma_pct: float | None = None,
     max_close_range_position: float | None = None,
+    min_breakout_volume_ratio: float | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -187,6 +188,12 @@ def find_triangles(
         high is None or low is None or len(high) != len(close) or len(low) != len(close)
     ):
         raise ValueError("限制确认日区间位置时必须提供与收盘等长的最高价和最低价")
+    if min_breakout_volume_ratio is not None and (
+        not np.isfinite(min_breakout_volume_ratio) or min_breakout_volume_ratio <= 0
+    ):
+        raise ValueError("确认日量相对前均量的下限必须是正数")
+    if min_breakout_volume_ratio is not None and (volume is None or len(volume) != len(close)):
+        raise ValueError("限制确认日量能时必须提供与收盘等长的成交量")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
@@ -315,6 +322,11 @@ def find_triangles(
                     high, low, close, t, max_close_range_position
                 ):
                     continue
+                # 默认不看确认日量。打开后，成交量低于此前 10 根均量的该倍数，就不当确认，继续等。
+                if min_breakout_volume_ratio is not None and not _breakout_not_below_average(
+                    volume, t, min_breakout_volume_ratio
+                ):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -396,6 +408,22 @@ def detect_chart_patterns(bars: pd.DataFrame, dates: list[str]) -> dict[str, Any
             "as_of": dates[len(bars) - 1] if dates else None}
 
 
+def _breakout_not_below_average(volume: np.ndarray, index: int, minimum: float, lookback: int = 10) -> bool:
+    """确认日成交量不得低于此前 lookback 根均量的 minimum 倍。均量不含当天。不够或缺失时不放行。"""
+    if lookback < 1 or index < 1:
+        return False
+    history = volume[max(0, index - lookback):index]
+    if len(history) < min(5, lookback):
+        return False
+    if np.any(~np.isfinite(history)) or np.any(history < 0):
+        return False
+    average = float(history.mean())
+    current = float(volume[index])
+    if not np.isfinite(current) or current < 0 or average <= 0:
+        return False
+    return current + 1e-9 >= minimum * average
+
+
 def confirmation_volume_ratio(bars: pd.DataFrame, index: int, lookback: int = 10) -> float | None:
     """确认日成交量除以确认日之前 lookback 根的均量。
 
@@ -439,6 +467,7 @@ def triangle_up_breakouts(
     max_formation_half_volume_ratio: float | None = None,
     max_close_above_ma_pct: float | None = None,
     max_close_range_position: float | None = None,
+    min_breakout_volume_ratio: float | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -457,6 +486,7 @@ def triangle_up_breakouts(
     `max_formation_half_volume_ratio` 默认关闭。打开后，形成期后半段均量不得超过前半段均量的该倍数。这不是和突破前一段比。
     `max_close_above_ma_pct` 默认关闭。打开后，突破确认日收盘不得高出截至当天的 20 日均线超过该比例。更高的当天继续等。
     `max_close_range_position` 默认关闭。打开后，确认日收盘在近 20 日高低区间中的位置不得超过该值。0.80 表示不得落在上 20%。
+    `min_breakout_volume_ratio` 默认关闭。打开后，确认日成交量不得低于此前 10 根均量的该倍数。1.0 表示不得低于均量。这不是 1.5 倍放量。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -465,7 +495,11 @@ def triangle_up_breakouts(
     close = bars["close"].to_numpy(dtype=float)
     high = bars["high"].to_numpy(dtype=float)
     low = bars["low"].to_numpy(dtype=float)
-    needs_volume = max_formation_volume_ratio is not None or max_formation_half_volume_ratio is not None
+    needs_volume = (
+        max_formation_volume_ratio is not None
+        or max_formation_half_volume_ratio is not None
+        or min_breakout_volume_ratio is not None
+    )
     volume = bars["volume"].to_numpy(dtype=float) if needs_volume else None
     events = []
     for triangle in find_triangles(
@@ -483,6 +517,7 @@ def triangle_up_breakouts(
         max_formation_half_volume_ratio=max_formation_half_volume_ratio,
         max_close_above_ma_pct=max_close_above_ma_pct,
         max_close_range_position=max_close_range_position,
+        min_breakout_volume_ratio=min_breakout_volume_ratio,
     ):
         entry = triangle.get("entry")
         if entry is None:

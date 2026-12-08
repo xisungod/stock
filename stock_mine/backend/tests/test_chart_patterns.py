@@ -164,6 +164,25 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_quiet_breakout_waits_for_a_day_at_least_as_loud_as_the_average():
+    """确认日量低于前 10 日均量时不当确认。下一天不低于均量，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 13.5
+    close[89] = 12.5
+    volume = np.full(100, 1000.0)
+    volume[88] = 400.0
+    volume[89] = 1500.0
+    default = find_triangles(pivots, close, volume=volume)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, volume=volume, min_breakout_volume_ratio=1.0)
+    assert waited and waited[0]["entry"] == 89
+    quiet = volume.copy()
+    quiet[89] = 400.0
+    skipped = find_triangles(pivots, close, volume=quiet, min_breakout_volume_ratio=1.0)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_second_half_volume_rejects_a_louder_finish():
     """形成期后半段比前半段更响时，这组边界不成立。后半段更安静的仍成立。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
