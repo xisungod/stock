@@ -115,6 +115,15 @@ def _close_inside_recent_range(high: np.ndarray, low: np.ndarray, close: np.ndar
     return (spot - bottom) / (top - bottom) <= limit + 1e-12
 
 
+def _close_above_open(opened: np.ndarray, close: np.ndarray, index: int) -> bool:
+    """收盘高于开盘才算阳线。相等或缺失都不通过。"""
+    if index < 0 or index >= len(opened) or index >= len(close):
+        return False
+    opening = float(opened[index])
+    closing = float(close[index])
+    return bool(np.isfinite(opening) and np.isfinite(closing) and closing > opening)
+
+
 def _moving_averages_rising(close: np.ndarray, index: int, lag: int = 5) -> bool:
     """5、10、20 日均线都高于各自 lag 根之前。只用截至当天的收盘。不够或没有抬高时不放行。"""
     if lag < 1 or index < 19 + lag:
@@ -184,6 +193,8 @@ def find_triangles(
     require_breakout_ma_stack: bool = False,
     require_breakout_ma_slopes: bool = False,
     min_up_break_pct: float | None = None,
+    open_: np.ndarray | None = None,
+    require_bullish_breakout: bool = False,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -244,6 +255,10 @@ def find_triangles(
         not np.isfinite(min_up_break_pct) or not 0 < min_up_break_pct < 1
     ):
         raise ValueError("向上突破的最小越过幅度必须在 (0, 1)")
+    if not isinstance(require_bullish_breakout, bool):
+        raise ValueError("确认日阳线必须是布尔值")
+    if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
+        raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
@@ -403,6 +418,9 @@ def find_triangles(
                 # 默认不看均线方向。打开后，5、10、20 日任一条没有高于 5 根之前，就不当确认，继续等。
                 if require_breakout_ma_slopes and not _moving_averages_rising(close, t):
                     continue
+                # 默认不看阴阳。打开后，收盘不高于开盘的当天不算确认，继续等。
+                if require_bullish_breakout and not _close_above_open(open_, close, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -548,6 +566,7 @@ def triangle_up_breakouts(
     require_breakout_ma_stack: bool = False,
     require_breakout_ma_slopes: bool = False,
     min_up_break_pct: float | None = None,
+    require_bullish_breakout: bool = False,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -571,6 +590,7 @@ def triangle_up_breakouts(
     `require_breakout_ma_stack` 默认关闭。打开后，确认日 5 日均线必须高于 10 日、10 日高于 20 日。三条都只用截至当天的收盘。排不好的当天继续等。这不是收盘不得高出 20 日均线 10%。
     `require_breakout_ma_slopes` 默认关闭。打开后，确认日 5、10、20 日均线都要高于各自 5 根之前。三条都只用截至当天的收盘。有一条没抬高的当天继续等。这不是短均线在上。
     `min_up_break_pct` 默认关闭，向上确认仍是收盘越过上沿 0.5%。打开后只抬高这一档最小越过幅度。不够的当天继续等。形成期是否守在轨道内、向下跌破仍用 0.5%。这不是收盘不得高于上沿 3.5%。
+    `require_bullish_breakout` 默认关闭。打开后，确认日收盘必须高于开盘。收盘不高于开盘的当天继续等。相等也不算通过。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -586,6 +606,7 @@ def triangle_up_breakouts(
         or min_breakout_formation_volume_ratio is not None
     )
     volume = bars["volume"].to_numpy(dtype=float) if needs_volume else None
+    opened = bars["open"].to_numpy(dtype=float) if require_bullish_breakout else None
     events = []
     for triangle in find_triangles(
         pattern_pivots(bars), close, edge_slack=edge_slack,
@@ -607,6 +628,8 @@ def triangle_up_breakouts(
         require_breakout_ma_stack=require_breakout_ma_stack,
         require_breakout_ma_slopes=require_breakout_ma_slopes,
         min_up_break_pct=min_up_break_pct,
+        open_=opened,
+        require_bullish_breakout=require_bullish_breakout,
     ):
         entry = triangle.get("entry")
         if entry is None:
