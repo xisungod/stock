@@ -164,6 +164,21 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_second_half_volume_rejects_a_louder_finish():
+    """形成期后半段比前半段更响时，这组边界不成立。后半段更安静的仍成立。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.6
+    loud = np.full(100, 1000.0)
+    loud[66:83] = 1600.0
+    quiet = np.full(100, 1000.0)
+    quiet[66:83] = 600.0
+    assert find_triangles(pivots, close, volume=loud) != []
+    assert find_triangles(pivots, close, volume=loud, max_formation_half_volume_ratio=1.0) == []
+    kept = find_triangles(pivots, close, volume=quiet, max_formation_half_volume_ratio=1.0)
+    assert kept and kept[0]["direction"] == "up"
+
+
 def test_formation_volume_rejects_a_louder_consolidation():
     """形成期均量高于前一段等长均量时，这组边界不成立。更安静的形成期仍成立。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))

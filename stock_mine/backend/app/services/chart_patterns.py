@@ -144,6 +144,7 @@ def find_triangles(
     max_height_pct: float | None = None,
     volume: np.ndarray | None = None,
     max_formation_volume_ratio: float | None = None,
+    max_formation_half_volume_ratio: float | None = None,
     max_close_above_ma_pct: float | None = None,
     max_close_range_position: float | None = None,
 ) -> list[dict[str, Any]]:
@@ -168,6 +169,12 @@ def find_triangles(
         raise ValueError("形成期量相对前一段的上限必须是正数")
     if max_formation_volume_ratio is not None and (volume is None or len(volume) != len(close)):
         raise ValueError("限制形成期缩量时必须提供与收盘等长的成交量")
+    if max_formation_half_volume_ratio is not None and (
+        not np.isfinite(max_formation_half_volume_ratio) or max_formation_half_volume_ratio <= 0
+    ):
+        raise ValueError("形成期后半段相对前半段的上限必须是正数")
+    if max_formation_half_volume_ratio is not None and (volume is None or len(volume) != len(close)):
+        raise ValueError("限制形成期后半段缩量时必须提供与收盘等长的成交量")
     if max_close_above_ma_pct is not None and (
         not np.isfinite(max_close_above_ma_pct) or max_close_above_ma_pct <= 0 or max_close_above_ma_pct >= 1
     ):
@@ -278,6 +285,20 @@ def find_triangles(
                 continue
             prior_mean = float(prior_volume.mean())
             if prior_mean <= 0 or float(forming_volume.mean()) > max_formation_volume_ratio * prior_mean + 1e-9:
+                continue
+        # 默认不比前后半段。打开后，形成期后半段均量不得超过前半段均量乘以该倍数。
+        # 只用到第四个锚点确认，不含突破日。后半段更响的组合不成立，后面的峰谷可以另组。
+        if max_formation_half_volume_ratio is not None:
+            length = t0 - shared_start + 1
+            if length < 2:
+                continue
+            forming_volume = volume[shared_start:t0 + 1]
+            if np.any(~np.isfinite(forming_volume)) or np.any(forming_volume < 0):
+                continue
+            midpoint = length // 2
+            first_mean = float(forming_volume[:midpoint].mean())
+            second_mean = float(forming_volume[midpoint:].mean())
+            if first_mean <= 0 or second_mean > max_formation_half_volume_ratio * first_mean + 1e-9:
                 continue
         item = {"pivots": four, "start": x0, "upper_start": a["idx"], "lower_start": d["idx"],
                 "detected": t0, "stop": e["price"] * (1 - BREAK_PCT),
@@ -415,6 +436,7 @@ def triangle_up_breakouts(
     min_height_pct: float | None = None,
     max_height_pct: float | None = None,
     max_formation_volume_ratio: float | None = None,
+    max_formation_half_volume_ratio: float | None = None,
     max_close_above_ma_pct: float | None = None,
     max_close_range_position: float | None = None,
 ) -> list[dict[str, Any]]:
@@ -432,6 +454,7 @@ def triangle_up_breakouts(
     `descending_flat_pct` 默认关闭。打开后只留下降三角：上沿下降，下沿涨幅不超过该比例。
     `min_height_pct` / `max_height_pct` 默认关闭。打开后，第四个锚点确认时上下沿高度占收盘的比例必须落在这个区间。
     `max_formation_volume_ratio` 默认关闭。打开后，形成期均量不得超过前一段等长均量的该倍数。这不是确认日放量。
+    `max_formation_half_volume_ratio` 默认关闭。打开后，形成期后半段均量不得超过前半段均量的该倍数。这不是和突破前一段比。
     `max_close_above_ma_pct` 默认关闭。打开后，突破确认日收盘不得高出截至当天的 20 日均线超过该比例。更高的当天继续等。
     `max_close_range_position` 默认关闭。打开后，确认日收盘在近 20 日高低区间中的位置不得超过该值。0.80 表示不得落在上 20%。
     """
@@ -442,7 +465,8 @@ def triangle_up_breakouts(
     close = bars["close"].to_numpy(dtype=float)
     high = bars["high"].to_numpy(dtype=float)
     low = bars["low"].to_numpy(dtype=float)
-    volume = bars["volume"].to_numpy(dtype=float) if max_formation_volume_ratio is not None else None
+    needs_volume = max_formation_volume_ratio is not None or max_formation_half_volume_ratio is not None
+    volume = bars["volume"].to_numpy(dtype=float) if needs_volume else None
     events = []
     for triangle in find_triangles(
         pattern_pivots(bars), close, edge_slack=edge_slack,
@@ -456,6 +480,7 @@ def triangle_up_breakouts(
         max_height_pct=max_height_pct,
         volume=volume,
         max_formation_volume_ratio=max_formation_volume_ratio,
+        max_formation_half_volume_ratio=max_formation_half_volume_ratio,
         max_close_above_ma_pct=max_close_above_ma_pct,
         max_close_range_position=max_close_range_position,
     ):
