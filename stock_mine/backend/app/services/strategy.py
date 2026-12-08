@@ -118,6 +118,8 @@ class StrategyConfig:
     freeze_line_after_draw: bool = False
     # 突破确认之后、回踩确认之前，收盘低于线超过该比例则这次突破作废。None 仍用 1.5% 的统一跌破线。
     max_post_breakout_close_break_pct: float | None = None
+    # 回踩确认日收盘必须高于开盘。False 表示不看阴阳。
+    require_bullish_confirm: bool = False
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
     # legacy 为 min_line_strength）；更早的证据只保留展示。None 保留全历史计数的旧批次。
     max_event_age_bars: int | None = None
@@ -194,6 +196,8 @@ class StrategyConfig:
             raise ValueError("max_line_staleness_bars must be a positive integer or None")
         if not isinstance(self.freeze_line_after_draw, bool):
             raise ValueError("freeze_line_after_draw must be a bool")
+        if not isinstance(self.require_bullish_confirm, bool):
+            raise ValueError("require_bullish_confirm must be a bool")
         post_break = self.max_post_breakout_close_break_pct
         if post_break is not None and (
             isinstance(post_break, bool) or not np.isfinite(post_break) or not 0 < post_break < 1
@@ -1523,7 +1527,7 @@ def _pullback_check(
 PULLBACK_CONDITIONS = (
     "in_window", "touched", "recovered", "not_extended", "shrink_vs_breakout",
     "held_line", "normal_volume_ok", "runup_ok", "depth_ok", "ma_extension_ok",
-    "range_position_ok", "ma_stack_ok", "ma_slopes_ok",
+    "range_position_ok", "ma_stack_ok", "ma_slopes_ok", "bullish_ok",
 )
 
 
@@ -1564,6 +1568,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "range_position_ok": _close_not_high_in_range(df, close, cfg),
         "ma_stack_ok": _moving_averages_stacked(df, cfg),
         "ma_slopes_ok": _moving_averages_rising(df, cfg),
+        "bullish_ok": _close_above_open(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -1635,6 +1640,17 @@ def _close_not_extended_above_ma(df: pd.DataFrame, close: float, cfg: StrategyCo
     periods = min(cfg.ma_period, max(5, cfg.ma_period // 2))
     average = float(df["close"].rolling(cfg.ma_period, min_periods=periods).mean().iloc[-1])
     return bool(np.isfinite(average) and average > 0 and close <= average * (1 + limit) + 1e-12)
+
+
+def _close_above_open(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日收盘必须高于开盘。规则关闭时直接通过。相等、缺失都不算阳线。"""
+    if not cfg.require_bullish_confirm:
+        return True
+    if "open" not in df.columns or df.empty:
+        return False
+    opened = float(df["open"].iloc[-1])
+    closed = float(df["close"].iloc[-1])
+    return bool(np.isfinite(opened) and np.isfinite(closed) and closed > opened)
 
 
 def _confirm_pullback(df: pd.DataFrame, line_price: float, breakout: dict[str, Any], cfg: StrategyConfig) -> dict[str, Any] | None:
