@@ -164,6 +164,21 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_flat_averages_wait_for_a_day_when_all_three_are_rising():
+    """确认日有一条均线没有抬高时不当确认。下一天三条都抬高，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.linspace(14.0, 11.0, 100)
+    close[88] = 13.2
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    skipped = find_triangles(pivots, close, require_breakout_ma_slopes=True)
+    assert all(item.get("entry") is None for item in skipped)
+    lifted = close.copy()
+    lifted[89:] = np.linspace(13.3, 14.2, 11)
+    waited = find_triangles(pivots, lifted, require_breakout_ma_slopes=True)
+    assert waited and waited[0]["entry"] == 89
+
+
 def test_unstuck_averages_wait_for_a_day_with_the_short_average_on_top():
     """确认日均线没有短的在上时不当确认。下一天排好了，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))

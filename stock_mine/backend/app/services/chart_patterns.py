@@ -115,6 +115,22 @@ def _close_inside_recent_range(high: np.ndarray, low: np.ndarray, close: np.ndar
     return (spot - bottom) / (top - bottom) <= limit + 1e-12
 
 
+def _moving_averages_rising(close: np.ndarray, index: int, lag: int = 5) -> bool:
+    """5、10、20 日均线都高于各自 lag 根之前。只用截至当天的收盘。不够或没有抬高时不放行。"""
+    if lag < 1 or index < 19 + lag:
+        return False
+    for period in (5, 10, 20):
+        now = close[index - period + 1:index + 1]
+        before = close[index - period - lag + 1:index - lag + 1]
+        if len(now) != period or len(before) != period:
+            return False
+        if np.any(~np.isfinite(now)) or np.any(~np.isfinite(before)):
+            return False
+        if not float(now.mean()) > float(before.mean()):
+            return False
+    return True
+
+
 def _moving_averages_stacked(close: np.ndarray, index: int) -> bool:
     """5 日均线高于 10 日、10 日高于 20 日。只用截至当天的收盘。不够或缺失时不放行。"""
     if index < 19:
@@ -166,6 +182,7 @@ def find_triangles(
     min_breakout_volume_ratio: float | None = None,
     min_breakout_formation_volume_ratio: float | None = None,
     require_breakout_ma_stack: bool = False,
+    require_breakout_ma_slopes: bool = False,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -220,6 +237,8 @@ def find_triangles(
         raise ValueError("限制确认日相对形成期放量时必须提供与收盘等长的成交量")
     if not isinstance(require_breakout_ma_stack, bool):
         raise ValueError("确认日均线排列必须是布尔值")
+    if not isinstance(require_breakout_ma_slopes, bool):
+        raise ValueError("确认日均线抬高必须是布尔值")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
@@ -374,6 +393,9 @@ def find_triangles(
                 # 默认不看均线排列。打开后，5 日不高于 10 日或 10 日不高于 20 日，就不当确认，继续等。
                 if require_breakout_ma_stack and not _moving_averages_stacked(close, t):
                     continue
+                # 默认不看均线方向。打开后，5、10、20 日任一条没有高于 5 根之前，就不当确认，继续等。
+                if require_breakout_ma_slopes and not _moving_averages_rising(close, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -517,6 +539,7 @@ def triangle_up_breakouts(
     min_breakout_volume_ratio: float | None = None,
     min_breakout_formation_volume_ratio: float | None = None,
     require_breakout_ma_stack: bool = False,
+    require_breakout_ma_slopes: bool = False,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -538,6 +561,7 @@ def triangle_up_breakouts(
     `min_breakout_volume_ratio` 默认关闭。打开后，确认日成交量不得低于此前 10 根均量的该倍数。1.0 表示不得低于均量。这不是 1.5 倍放量。
     `min_breakout_formation_volume_ratio` 默认关闭。打开后，确认日成交量不得低于形成期均量的该倍数。形成期到第四个锚点确认为止，不含突破日。1.2 表示至少是形成期均量的 1.2 倍。
     `require_breakout_ma_stack` 默认关闭。打开后，确认日 5 日均线必须高于 10 日、10 日高于 20 日。三条都只用截至当天的收盘。排不好的当天继续等。这不是收盘不得高出 20 日均线 10%。
+    `require_breakout_ma_slopes` 默认关闭。打开后，确认日 5、10、20 日均线都要高于各自 5 根之前。三条都只用截至当天的收盘。有一条没抬高的当天继续等。这不是短均线在上。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -572,6 +596,7 @@ def triangle_up_breakouts(
         min_breakout_volume_ratio=min_breakout_volume_ratio,
         min_breakout_formation_volume_ratio=min_breakout_formation_volume_ratio,
         require_breakout_ma_stack=require_breakout_ma_stack,
+        require_breakout_ma_slopes=require_breakout_ma_slopes,
     ):
         entry = triangle.get("entry")
         if entry is None:
