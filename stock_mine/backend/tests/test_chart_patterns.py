@@ -164,6 +164,22 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_mild_clearance_waits_for_a_close_one_percent_above_the_rail():
+    """收盘只高出上沿 0.5%～1% 时不当确认。下一天超过 1%，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.13
+    close[89] = 12.20
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, min_up_break_pct=0.01)
+    assert waited and waited[0]["entry"] == 89
+    mild = close.copy()
+    mild[89] = 12.13
+    skipped = find_triangles(pivots, mild, min_up_break_pct=0.01)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_flat_averages_wait_for_a_day_when_all_three_are_rising():
     """确认日有一条均线没有抬高时不当确认。下一天三条都抬高，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))

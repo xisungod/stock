@@ -183,6 +183,7 @@ def find_triangles(
     min_breakout_formation_volume_ratio: float | None = None,
     require_breakout_ma_stack: bool = False,
     require_breakout_ma_slopes: bool = False,
+    min_up_break_pct: float | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -239,6 +240,10 @@ def find_triangles(
         raise ValueError("确认日均线排列必须是布尔值")
     if not isinstance(require_breakout_ma_slopes, bool):
         raise ValueError("确认日均线抬高必须是布尔值")
+    if min_up_break_pct is not None and (
+        not np.isfinite(min_up_break_pct) or not 0 < min_up_break_pct < 1
+    ):
+        raise ValueError("向上突破的最小越过幅度必须在 (0, 1)")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
@@ -369,8 +374,10 @@ def find_triangles(
                 "upper": upper, "lower": lower, "width_ratio": w1 / w0, "direction": None, "entry": None}
         next_pivot, bound = j + 1, min(t0 + WAIT_BARS, int(apex))
         last = min(bound, n - 1)
+        up_break = TRIANGLE_BREAK_PCT if min_up_break_pct is None else min_up_break_pct
         for t in range(t0 + 1, last + 1):
-            if close[t] > upper(t) * (1 + TRIANGLE_BREAK_PCT):
+            # 默认收盘越过上沿 0.5% 就确认。打开后只抬高这一档，形成期约束和向下跌破仍用 0.5%。
+            if close[t] > upper(t) * (1 + up_break):
                 # 默认不看均线。打开后，这天收盘高出此前 20 根（含当天）均线太多，就不当确认，继续等后面的一天。
                 if max_close_above_ma_pct is not None and not _close_within_ma(close, t, max_close_above_ma_pct):
                     continue
@@ -540,6 +547,7 @@ def triangle_up_breakouts(
     min_breakout_formation_volume_ratio: float | None = None,
     require_breakout_ma_stack: bool = False,
     require_breakout_ma_slopes: bool = False,
+    min_up_break_pct: float | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -562,6 +570,7 @@ def triangle_up_breakouts(
     `min_breakout_formation_volume_ratio` 默认关闭。打开后，确认日成交量不得低于形成期均量的该倍数。形成期到第四个锚点确认为止，不含突破日。1.2 表示至少是形成期均量的 1.2 倍。
     `require_breakout_ma_stack` 默认关闭。打开后，确认日 5 日均线必须高于 10 日、10 日高于 20 日。三条都只用截至当天的收盘。排不好的当天继续等。这不是收盘不得高出 20 日均线 10%。
     `require_breakout_ma_slopes` 默认关闭。打开后，确认日 5、10、20 日均线都要高于各自 5 根之前。三条都只用截至当天的收盘。有一条没抬高的当天继续等。这不是短均线在上。
+    `min_up_break_pct` 默认关闭，向上确认仍是收盘越过上沿 0.5%。打开后只抬高这一档最小越过幅度。不够的当天继续等。形成期是否守在轨道内、向下跌破仍用 0.5%。这不是收盘不得高于上沿 3.5%。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -597,6 +606,7 @@ def triangle_up_breakouts(
         min_breakout_formation_volume_ratio=min_breakout_formation_volume_ratio,
         require_breakout_ma_stack=require_breakout_ma_stack,
         require_breakout_ma_slopes=require_breakout_ma_slopes,
+        min_up_break_pct=min_up_break_pct,
     ):
         entry = triangle.get("entry")
         if entry is None:
