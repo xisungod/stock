@@ -114,6 +114,8 @@ class StrategyConfig:
     require_ma_slopes: bool = False
     # 上穿时，线上最新一个点不得早于这么多根。None 表示线不过期。
     max_line_staleness_bars: int | None = None
+    # 线第一次凑满确认点数后就固定，后面的点不再并入这条线。False 表示仍可加点重画。
+    freeze_line_after_draw: bool = False
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
     # legacy 为 min_line_strength）；更早的证据只保留展示。None 保留全历史计数的旧批次。
     max_event_age_bars: int | None = None
@@ -188,6 +190,8 @@ class StrategyConfig:
         stale = self.max_line_staleness_bars
         if stale is not None and (isinstance(stale, bool) or not isinstance(stale, (int, np.integer)) or stale < 1):
             raise ValueError("max_line_staleness_bars must be a positive integer or None")
+        if not isinstance(self.freeze_line_after_draw, bool):
+            raise ValueError("freeze_line_after_draw must be a bool")
         if self.market_filter not in MARKET_FILTERS:
             raise ValueError("unknown market_filter")
 

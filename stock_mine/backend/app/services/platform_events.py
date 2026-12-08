@@ -249,11 +249,20 @@ class PlatformEngine:
 
     def _register(self, event: ValidationEvent, index: int, owner: Platform | None = None):
         raw = self._remember_event(event)
+        if owner is not None and self._line_already_drawn(owner):
+            owner.rejected.append({
+                "date": self.dates[index], "reason": "line_already_drawn",
+                "episode_id": event.episode_id, "max_high": event.max_high, "min_low": event.min_low,
+            })
+            owner.rejected = owner.rejected[-16:]
+            return
         if owner is None:
             # Raw turns remain immutable evidence, but a managed price-band trial
             # supplies the contribution only after its entire reaction is known.
             governed = False
             for platform in self.platforms:
+                if self._line_already_drawn(platform):
+                    continue
                 trial = self._covering_trial(platform, event)
                 if trial is not None and platform.band.can_expand(event.price):
                     trial.local_event_ids.add(event.key)
@@ -282,6 +291,8 @@ class PlatformEngine:
         same_trial = False
         for position, platform in enumerate(self.platforms):
             if owner is not None and platform is not owner:
+                continue
+            if self._line_already_drawn(platform):
                 continue
             if not platform.band.can_expand(event.price):
                 continue
@@ -337,6 +348,10 @@ class PlatformEngine:
         self._snapshot(platform, index)
         if platform.snapshot:
             platform.last_state = platform.snapshot["platform_state"]
+
+    def _line_already_drawn(self, platform: Platform) -> bool:
+        """第一次凑满确认点数之后，这条线不再接收新点。两点候选还不算画成。"""
+        return bool(self.cfg.freeze_line_after_draw and platform.confirmed is not None)
 
     def _end_trial(self, platform: Platform, index: int, status: str):
         trial = platform.probe
