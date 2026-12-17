@@ -164,6 +164,32 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_short_lower_shadow_waits_for_a_day_whose_shadow_covers_the_body():
+    """确认日下影线短于实体时不当确认。下一天下影线够长并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    opened = close.copy()
+    low = close - 0.02
+    opened[88] = 12.10
+    low[88] = 12.08
+    opened[89] = 12.10
+    low[89] = 12.00
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(
+        pivots, close, open_=opened, low=low, require_breakout_lower_shadow_covers_body=True,
+    )
+    assert waited and waited[0]["entry"] == 89
+    still_short = low.copy()
+    still_short[89] = 12.08
+    skipped = find_triangles(
+        pivots, close, open_=opened, low=still_short, require_breakout_lower_shadow_covers_body=True,
+    )
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_long_upper_shadow_waits_for_a_day_whose_shadow_fits():
     """确认日上影线长于实体时不当确认。下一天上影线不长于实体并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
