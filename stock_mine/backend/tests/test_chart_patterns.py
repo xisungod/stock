@@ -164,6 +164,23 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_flat_close_waits_for_a_day_that_closes_above_yesterday():
+    """确认日收盘不高于前一日时不当确认。下一天收高并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[87] = 12.11
+    close[88] = 12.11
+    close[89] = 12.15
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, require_higher_breakout_close=True)
+    assert waited and waited[0]["entry"] == 89
+    stalled = close.copy()
+    stalled[89] = 12.11
+    skipped = find_triangles(pivots, stalled, require_higher_breakout_close=True)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_anchors_two_bars_apart_do_not_form_when_the_gap_is_three():
     """相邻锚点只隔 2 根时，这组四点不成立。隔开 3 根的仍成立。"""
     close = np.full(120, 11.5)
