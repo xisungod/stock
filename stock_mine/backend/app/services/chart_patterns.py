@@ -195,6 +195,7 @@ def find_triangles(
     min_up_break_pct: float | None = None,
     open_: np.ndarray | None = None,
     require_bullish_breakout: bool = False,
+    min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
         raise ValueError("整理跨度窗口不成立")
@@ -259,9 +260,17 @@ def find_triangles(
         raise ValueError("确认日阳线必须是布尔值")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
+    if min_anchor_gap_bars is not None and (
+        isinstance(min_anchor_gap_bars, bool) or not isinstance(min_anchor_gap_bars, int) or min_anchor_gap_bars < 1
+    ):
+        raise ValueError("相邻锚点至少隔开的根数必须是正整数")
     n, out = len(close), []
     for j in range(3, len(piv)):
         four = piv[j - 3:j + 1]
+        if min_anchor_gap_bars is not None:
+            idxs = [int(p["idx"]) for p in four]
+            if any(idxs[i + 1] - idxs[i] < min_anchor_gap_bars for i in range(3)):
+                continue
         x0, x1 = four[0]["idx"], four[-1]["idx"]
         t0 = four[-1]["conf"]
         if out and t0 <= out[-1]["end"]:
@@ -567,6 +576,7 @@ def triangle_up_breakouts(
     require_breakout_ma_slopes: bool = False,
     min_up_break_pct: float | None = None,
     require_bullish_breakout: bool = False,
+    min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
 
@@ -591,6 +601,7 @@ def triangle_up_breakouts(
     `require_breakout_ma_slopes` 默认关闭。打开后，确认日 5、10、20 日均线都要高于各自 5 根之前。三条都只用截至当天的收盘。有一条没抬高的当天继续等。这不是短均线在上。
     `min_up_break_pct` 默认关闭，向上确认仍是收盘越过上沿 0.5%。打开后只抬高这一档最小越过幅度。不够的当天继续等。形成期是否守在轨道内、向下跌破仍用 0.5%。这不是收盘不得高于上沿 3.5%。
     `require_bullish_breakout` 默认关闭。打开后，确认日收盘必须高于开盘。收盘不高于开盘的当天继续等。相等也不算通过。
+    `min_anchor_gap_bars` 默认关闭。打开后，四个锚点里相邻两个的下标至少相差该根数。3 表示第 1 根和第 4 根可以，第 1 根和第 3 根不行。不够的四点组合不成立，后面的峰谷可以另组。
     """
     if min_touches_per_side < 2:
         raise ValueError("每边触点至少为 2")
@@ -630,6 +641,7 @@ def triangle_up_breakouts(
         min_up_break_pct=min_up_break_pct,
         open_=opened,
         require_bullish_breakout=require_bullish_breakout,
+        min_anchor_gap_bars=min_anchor_gap_bars,
     ):
         entry = triangle.get("entry")
         if entry is None:
