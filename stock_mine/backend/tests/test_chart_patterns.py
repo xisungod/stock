@@ -164,6 +164,31 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_low_inside_prior_open_waits_for_a_day_that_stays_above_it():
+    """确认日最低价不高于前一日开盘时不当确认。下一天守住并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    opened = np.full(100, 11.4)
+    opened[87] = 12.30
+    opened[88] = 12.10
+    low = np.full(100, 11.0)
+    low[89] = 12.20
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(
+        pivots, close, open_=opened, low=low, require_breakout_low_above_prior_open=True,
+    )
+    assert waited and waited[0]["entry"] == 89
+    equal = low.copy()
+    equal[89] = 12.10
+    skipped = find_triangles(
+        pivots, close, open_=opened, low=equal, require_breakout_low_above_prior_open=True,
+    )
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_flat_open_waits_for_a_day_that_opens_higher():
     """确认日开盘不高于前一日开盘时不当确认。下一天开得更高并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
