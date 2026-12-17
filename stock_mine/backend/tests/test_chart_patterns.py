@@ -164,6 +164,28 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_lower_half_close_waits_for_a_day_in_the_upper_half():
+    """确认日收在当天振幅下半部时不当确认。下一天收在上半部并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    high = close + 0.05
+    low = close - 0.05
+    high[88] = 12.60
+    low[88] = 11.80
+    high[89] = 12.30
+    low[89] = 11.90
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, high=high, low=low, require_breakout_close_upper_half=True)
+    assert waited and waited[0]["entry"] == 89
+    still_low = high.copy()
+    still_low[89] = 12.80
+    skipped = find_triangles(pivots, close, high=still_low, low=low, require_breakout_close_upper_half=True)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_undercut_low_waits_for_a_day_that_holds_the_prior_low():
     """确认日最低价跌破前一日时不当确认。下一天守住并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
