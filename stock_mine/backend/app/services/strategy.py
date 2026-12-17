@@ -128,6 +128,8 @@ class StrategyConfig:
     require_close_upper_half: bool = False
     # 回踩确认日上影线不得超过实体。False 表示不看上影线。实体为 0 时只有上影线也为 0 才通过。
     require_upper_shadow_within_body: bool = False
+    # 回踩确认日下影线至少等于实体。False 表示不看下影线。实体为 0 时下影线不为负即可。
+    require_lower_shadow_covers_body: bool = False
     # 同一条线上相邻验证点的枢轴至少相差这么多根。None 表示不限间距。
     min_point_gap_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
@@ -216,6 +218,8 @@ class StrategyConfig:
             raise ValueError("require_close_upper_half must be a bool")
         if not isinstance(self.require_upper_shadow_within_body, bool):
             raise ValueError("require_upper_shadow_within_body must be a bool")
+        if not isinstance(self.require_lower_shadow_covers_body, bool):
+            raise ValueError("require_lower_shadow_covers_body must be a bool")
         gap = self.min_point_gap_bars
         if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 1):
             raise ValueError("min_point_gap_bars must be a positive integer or None")
@@ -1549,7 +1553,7 @@ PULLBACK_CONDITIONS = (
     "in_window", "touched", "recovered", "not_extended", "shrink_vs_breakout",
     "held_line", "normal_volume_ok", "runup_ok", "depth_ok", "ma_extension_ok",
     "range_position_ok", "ma_stack_ok", "ma_slopes_ok", "bullish_ok", "higher_close_ok",
-    "higher_low_ok", "upper_half_ok", "upper_shadow_ok",
+    "higher_low_ok", "upper_half_ok", "upper_shadow_ok", "lower_shadow_ok",
 )
 
 
@@ -1595,6 +1599,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "higher_low_ok": _low_not_below_prior(df, cfg),
         "upper_half_ok": _close_in_upper_half(df, cfg),
         "upper_shadow_ok": _upper_shadow_within_body(df, cfg),
+        "lower_shadow_ok": _lower_shadow_covers_body(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -1666,6 +1671,24 @@ def _close_not_extended_above_ma(df: pd.DataFrame, close: float, cfg: StrategyCo
     periods = min(cfg.ma_period, max(5, cfg.ma_period // 2))
     average = float(df["close"].rolling(cfg.ma_period, min_periods=periods).mean().iloc[-1])
     return bool(np.isfinite(average) and average > 0 and close <= average * (1 + limit) + 1e-12)
+
+
+def _lower_shadow_covers_body(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日下影线至少等于实体。规则关闭时直接通过。实体为 0 时下影线不为负即可。"""
+    if not cfg.require_lower_shadow_covers_body:
+        return True
+    if df.empty or any(column not in df.columns for column in ("open", "low", "close")):
+        return False
+    opened = float(df["open"].iloc[-1])
+    low = float(df["low"].iloc[-1])
+    close = float(df["close"].iloc[-1])
+    if not (np.isfinite(opened) and np.isfinite(low) and np.isfinite(close)):
+        return False
+    body = abs(close - opened)
+    shadow = min(opened, close) - low
+    if shadow < -1e-12:
+        return False
+    return bool(shadow + 1e-12 >= body)
 
 
 def _upper_shadow_within_body(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
