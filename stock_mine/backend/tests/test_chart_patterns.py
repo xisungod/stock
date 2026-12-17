@@ -164,6 +164,25 @@ def test_breakout_ma_skips_an_extended_day_and_keeps_a_later_one():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_close_inside_yesterday_waits_for_a_day_above_the_prior_high():
+    """确认日收盘不高于前一日最高价时不当确认。下一天越过并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    high = close + 0.05
+    high[87] = 12.20
+    high[88] = 12.10
+    default = find_triangles(pivots, close)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, high=high, require_breakout_close_above_prior_high=True)
+    assert waited and waited[0]["entry"] == 89
+    still_inside = high.copy()
+    still_inside[88] = 12.30
+    skipped = find_triangles(pivots, close, high=still_inside, require_breakout_close_above_prior_high=True)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_heavier_volume_waits_for_a_day_that_trades_less_than_yesterday():
     """确认日成交量不低于前一日时不当确认。下一天缩量并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))

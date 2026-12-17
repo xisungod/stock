@@ -180,6 +180,15 @@ def _low_not_below_prior(low: np.ndarray, index: int) -> bool:
     return bool(np.isfinite(today) and np.isfinite(prior) and today + 1e-12 >= prior)
 
 
+def _close_above_prior_high(high: np.ndarray, close: np.ndarray, index: int) -> bool:
+    """收盘高于前一根最高价。相等、缺失或没有前一根都不通过。"""
+    if index < 1:
+        return False
+    spot = float(close[index])
+    prior = float(high[index - 1])
+    return bool(np.isfinite(spot) and np.isfinite(prior) and spot > prior)
+
+
 def _close_above_prior(close: np.ndarray, index: int) -> bool:
     """收盘高于前一根收盘。相等、缺失或没有前一根都不通过。"""
     if index < 1:
@@ -276,6 +285,7 @@ def find_triangles(
     require_breakout_lower_shadow_covers_body: bool = False,
     require_breakout_volume_above_prior: bool = False,
     require_breakout_volume_below_prior: bool = False,
+    require_breakout_close_above_prior_high: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
@@ -371,6 +381,10 @@ def find_triangles(
         raise ValueError("确认日成交量低于前一日必须是布尔值")
     if require_breakout_volume_below_prior and (volume is None or len(volume) != len(close)):
         raise ValueError("要求确认日成交量低于前一日时必须提供与收盘等长的成交量")
+    if not isinstance(require_breakout_close_above_prior_high, bool):
+        raise ValueError("确认日收盘高于前一日最高价必须是布尔值")
+    if require_breakout_close_above_prior_high and (high is None or len(high) != len(close)):
+        raise ValueError("要求确认日收盘高于前一日最高价时必须提供与收盘等长的最高价")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
     if min_anchor_gap_bars is not None and (
@@ -564,6 +578,9 @@ def find_triangles(
                 # 默认不要求缩于前一日。打开后，成交量不低于前一日的当天不算确认，继续等。
                 if require_breakout_volume_below_prior and not _volume_below_prior(volume, t):
                     continue
+                # 默认不和前一日最高价比。打开后，收盘不高于前一日最高价的当天不算确认，继续等。
+                if require_breakout_close_above_prior_high and not _close_above_prior_high(high, close, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -717,6 +734,7 @@ def triangle_up_breakouts(
     require_breakout_lower_shadow_covers_body: bool = False,
     require_breakout_volume_above_prior: bool = False,
     require_breakout_volume_below_prior: bool = False,
+    require_breakout_close_above_prior_high: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
@@ -749,6 +767,7 @@ def triangle_up_breakouts(
     `require_breakout_lower_shadow_covers_body` 默认关闭。打开后，确认日下影线至少等于实体。下影线是开盘和收盘里较低的那个减去最低价。实体为 0 时下影线不为负即可。短于实体的当天继续等。这不是阳线，也不是上影线。
     `require_breakout_volume_above_prior` 默认关闭。打开后，确认日成交量必须高于前一日。相等也不算通过。不高于的当天继续等。只用确认日及前一日的成交量。这不是相对前 10 日均量，也不是相对形成期均量。
     `require_breakout_volume_below_prior` 默认关闭。打开后，确认日成交量必须低于前一日。相等也不算通过。不低于的当天继续等。只用确认日及前一日的成交量。这不是高于前一日，也不是相对前 10 日均量或形成期均量。
+    `require_breakout_close_above_prior_high` 默认关闭。打开后，确认日收盘必须高于前一日最高价。相等也不算通过。不高于的当天继续等。只用确认日收盘和前一日最高价。这不是收盘高于前一日收盘，也不是越过上沿的幅度。
     `min_anchor_gap_bars` 默认关闭。打开后，四个锚点里相邻两个的下标至少相差该根数。3 表示第 1 根和第 4 根可以，第 1 根和第 3 根不行。不够的四点组合不成立，后面的峰谷可以另组。
     """
     if min_touches_per_side < 2:
@@ -801,6 +820,7 @@ def triangle_up_breakouts(
         require_breakout_lower_shadow_covers_body=require_breakout_lower_shadow_covers_body,
         require_breakout_volume_above_prior=require_breakout_volume_above_prior,
         require_breakout_volume_below_prior=require_breakout_volume_below_prior,
+        require_breakout_close_above_prior_high=require_breakout_close_above_prior_high,
         min_anchor_gap_bars=min_anchor_gap_bars,
     ):
         entry = triangle.get("entry")
