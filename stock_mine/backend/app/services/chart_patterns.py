@@ -180,6 +180,15 @@ def _low_not_below_prior(low: np.ndarray, index: int) -> bool:
     return bool(np.isfinite(today) and np.isfinite(prior) and today + 1e-12 >= prior)
 
 
+def _high_above_prior_low(high: np.ndarray, low: np.ndarray, index: int) -> bool:
+    """最高价高于前一根最低价。相等、缺失或没有前一根都不通过。"""
+    if index < 1:
+        return False
+    today = float(high[index])
+    prior = float(low[index - 1])
+    return bool(np.isfinite(today) and np.isfinite(prior) and today > prior)
+
+
 def _close_above_prior_low(close: np.ndarray, low: np.ndarray, index: int) -> bool:
     """收盘高于前一根最低价。相等、缺失或没有前一根都不通过。"""
     if index < 1:
@@ -376,6 +385,7 @@ def find_triangles(
     require_breakout_high_above_prior_open: bool = False,
     require_breakout_open_above_prior_low: bool = False,
     require_breakout_close_above_prior_low: bool = False,
+    require_breakout_high_above_prior_low: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
@@ -517,6 +527,12 @@ def find_triangles(
         raise ValueError("确认日收盘高于前一日最低价必须是布尔值")
     if require_breakout_close_above_prior_low and (low is None or len(low) != len(close)):
         raise ValueError("要求确认日收盘高于前一日最低价时必须提供与收盘等长的最低价")
+    if not isinstance(require_breakout_high_above_prior_low, bool):
+        raise ValueError("确认日最高价高于前一日最低价必须是布尔值")
+    if require_breakout_high_above_prior_low and (
+        high is None or low is None or len(high) != len(close) or len(low) != len(close)
+    ):
+        raise ValueError("要求确认日最高价高于前一日最低价时必须提供与收盘等长的最高价和最低价")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
     if min_anchor_gap_bars is not None and (
@@ -740,6 +756,9 @@ def find_triangles(
                 # 默认不和前一日最低价比收盘。打开后，收盘不高于前一日最低价的当天不算确认，继续等。
                 if require_breakout_close_above_prior_low and not _close_above_prior_low(close, low, t):
                     continue
+                # 默认不和前一日最低价比最高价。打开后，最高价不高于前一日最低价的当天不算确认，继续等。
+                if require_breakout_high_above_prior_low and not _high_above_prior_low(high, low, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -903,6 +922,7 @@ def triangle_up_breakouts(
     require_breakout_high_above_prior_open: bool = False,
     require_breakout_open_above_prior_low: bool = False,
     require_breakout_close_above_prior_low: bool = False,
+    require_breakout_high_above_prior_low: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
@@ -945,6 +965,7 @@ def triangle_up_breakouts(
     `require_breakout_high_above_prior_open` 默认关闭。打开后，确认日最高价必须高于前一日开盘。相等也不算通过。不高于的当天继续等。只用确认日最高价和前一日开盘。这不是最高价高于前一日最高价，也不是最低价高于前一日开盘。
     `require_breakout_open_above_prior_low` 默认关闭。打开后，确认日开盘必须高于前一日最低价。相等也不算通过。不高于的当天继续等。只用确认日开盘和前一日最低价。这不是开盘高于前一日开盘，也不是开盘高于前一日收盘。
     `require_breakout_close_above_prior_low` 默认关闭。打开后，确认日收盘必须高于前一日最低价。相等也不算通过。不高于的当天继续等。只用确认日收盘和前一日最低价。这不是收盘高于前一日收盘，也不是开盘高于前一日最低价。
+    `require_breakout_high_above_prior_low` 默认关闭。打开后，确认日最高价必须高于前一日最低价。相等也不算通过。不高于的当天继续等。只用确认日最高价和前一日最低价。这不是最高价高于前一日最高价，也不是收盘高于前一日最低价。
     `min_anchor_gap_bars` 默认关闭。打开后，四个锚点里相邻两个的下标至少相差该根数。3 表示第 1 根和第 4 根可以，第 1 根和第 3 根不行。不够的四点组合不成立，后面的峰谷可以另组。
     """
     if min_touches_per_side < 2:
@@ -1013,6 +1034,7 @@ def triangle_up_breakouts(
         require_breakout_high_above_prior_open=require_breakout_high_above_prior_open,
         require_breakout_open_above_prior_low=require_breakout_open_above_prior_low,
         require_breakout_close_above_prior_low=require_breakout_close_above_prior_low,
+        require_breakout_high_above_prior_low=require_breakout_high_above_prior_low,
         min_anchor_gap_bars=min_anchor_gap_bars,
     ):
         entry = triangle.get("entry")
