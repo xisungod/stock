@@ -115,6 +115,15 @@ def _close_inside_recent_range(high: np.ndarray, low: np.ndarray, close: np.ndar
     return (spot - bottom) / (top - bottom) <= limit + 1e-12
 
 
+def _volume_below_prior(volume: np.ndarray, index: int) -> bool:
+    """成交量低于前一根。相等、缺失或没有前一根都不通过。"""
+    if index < 1:
+        return False
+    today = float(volume[index])
+    prior = float(volume[index - 1])
+    return bool(np.isfinite(today) and np.isfinite(prior) and today < prior)
+
+
 def _volume_above_prior(volume: np.ndarray, index: int) -> bool:
     """成交量高于前一根。相等、缺失或没有前一根都不通过。"""
     if index < 1:
@@ -266,6 +275,7 @@ def find_triangles(
     require_breakout_upper_shadow_within_body: bool = False,
     require_breakout_lower_shadow_covers_body: bool = False,
     require_breakout_volume_above_prior: bool = False,
+    require_breakout_volume_below_prior: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
@@ -357,6 +367,10 @@ def find_triangles(
         raise ValueError("确认日成交量高于前一日必须是布尔值")
     if require_breakout_volume_above_prior and (volume is None or len(volume) != len(close)):
         raise ValueError("要求确认日成交量高于前一日时必须提供与收盘等长的成交量")
+    if not isinstance(require_breakout_volume_below_prior, bool):
+        raise ValueError("确认日成交量低于前一日必须是布尔值")
+    if require_breakout_volume_below_prior and (volume is None or len(volume) != len(close)):
+        raise ValueError("要求确认日成交量低于前一日时必须提供与收盘等长的成交量")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
     if min_anchor_gap_bars is not None and (
@@ -547,6 +561,9 @@ def find_triangles(
                 # 默认不和前一日成交量比。打开后，成交量不高于前一日的当天不算确认，继续等。
                 if require_breakout_volume_above_prior and not _volume_above_prior(volume, t):
                     continue
+                # 默认不要求缩于前一日。打开后，成交量不低于前一日的当天不算确认，继续等。
+                if require_breakout_volume_below_prior and not _volume_below_prior(volume, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -699,6 +716,7 @@ def triangle_up_breakouts(
     require_breakout_upper_shadow_within_body: bool = False,
     require_breakout_lower_shadow_covers_body: bool = False,
     require_breakout_volume_above_prior: bool = False,
+    require_breakout_volume_below_prior: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
@@ -730,6 +748,7 @@ def triangle_up_breakouts(
     `require_breakout_upper_shadow_within_body` 默认关闭。打开后，确认日上影线不得超过实体。上影线是最高价减去开盘和收盘里较高的那个，实体是收盘与开盘之差的绝对值。实体为 0 时只有上影线也为 0 才通过。不满足的当天继续等。这不是阳线。
     `require_breakout_lower_shadow_covers_body` 默认关闭。打开后，确认日下影线至少等于实体。下影线是开盘和收盘里较低的那个减去最低价。实体为 0 时下影线不为负即可。短于实体的当天继续等。这不是阳线，也不是上影线。
     `require_breakout_volume_above_prior` 默认关闭。打开后，确认日成交量必须高于前一日。相等也不算通过。不高于的当天继续等。只用确认日及前一日的成交量。这不是相对前 10 日均量，也不是相对形成期均量。
+    `require_breakout_volume_below_prior` 默认关闭。打开后，确认日成交量必须低于前一日。相等也不算通过。不低于的当天继续等。只用确认日及前一日的成交量。这不是高于前一日，也不是相对前 10 日均量或形成期均量。
     `min_anchor_gap_bars` 默认关闭。打开后，四个锚点里相邻两个的下标至少相差该根数。3 表示第 1 根和第 4 根可以，第 1 根和第 3 根不行。不够的四点组合不成立，后面的峰谷可以另组。
     """
     if min_touches_per_side < 2:
@@ -745,6 +764,7 @@ def triangle_up_breakouts(
         or min_breakout_volume_ratio is not None
         or min_breakout_formation_volume_ratio is not None
         or require_breakout_volume_above_prior
+        or require_breakout_volume_below_prior
     )
     volume = bars["volume"].to_numpy(dtype=float) if needs_volume else None
     opened = bars["open"].to_numpy(dtype=float) if (
@@ -780,6 +800,7 @@ def triangle_up_breakouts(
         require_breakout_upper_shadow_within_body=require_breakout_upper_shadow_within_body,
         require_breakout_lower_shadow_covers_body=require_breakout_lower_shadow_covers_body,
         require_breakout_volume_above_prior=require_breakout_volume_above_prior,
+        require_breakout_volume_below_prior=require_breakout_volume_below_prior,
         min_anchor_gap_bars=min_anchor_gap_bars,
     ):
         entry = triangle.get("entry")
