@@ -120,6 +120,8 @@ class StrategyConfig:
     max_post_breakout_close_break_pct: float | None = None
     # 回踩确认日收盘必须高于开盘。False 表示不看阴阳。
     require_bullish_confirm: bool = False
+    # 同一条线上相邻验证点的枢轴至少相差这么多根。None 表示不限间距。
+    min_point_gap_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
     # legacy 为 min_line_strength）；更早的证据只保留展示。None 保留全历史计数的旧批次。
     max_event_age_bars: int | None = None
@@ -198,6 +200,9 @@ class StrategyConfig:
             raise ValueError("freeze_line_after_draw must be a bool")
         if not isinstance(self.require_bullish_confirm, bool):
             raise ValueError("require_bullish_confirm must be a bool")
+        gap = self.min_point_gap_bars
+        if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 1):
+            raise ValueError("min_point_gap_bars must be a positive integer or None")
         post_break = self.max_post_breakout_close_break_pct
         if post_break is not None and (
             isinstance(post_break, bool) or not np.isfinite(post_break) or not 0 < post_break < 1

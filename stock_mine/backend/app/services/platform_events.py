@@ -289,6 +289,7 @@ class PlatformEngine:
         duplicate = False
         retired_nearby = False
         same_trial = False
+        too_close = False
         for position, platform in enumerate(self.platforms):
             if owner is not None and platform is not owner:
                 continue
@@ -304,6 +305,14 @@ class PlatformEngine:
                 continue
             if any(item.pivot == event.pivot for item in platform.events.values()):
                 duplicate = True
+                continue
+            if self._point_too_close(platform, event):
+                too_close = True
+                platform.rejected.append({
+                    "date": self.dates[index], "reason": "point_gap",
+                    "event_id": f"{self.code}:{event.key}", "event_date": self.dates[event.pivot],
+                })
+                platform.rejected = platform.rejected[-16:]
                 continue
             prior = max((item for item in platform.events.values() if item.pivot < event.pivot),
                         key=lambda item: item.pivot, default=None)
@@ -327,6 +336,8 @@ class PlatformEngine:
                     continue
             options.append((abs(event.price / platform.band.price - 1), -len(platform.events), position, expanded))
         if not options:
+            if too_close and owner is not None:
+                return
             if owner is not None:
                 owner.rejected.append({
                     "date": self.dates[index], "reason": "completed_trial_does_not_fit_current_band",
@@ -334,7 +345,7 @@ class PlatformEngine:
                 })
                 owner.rejected = owner.rejected[-16:]
                 return
-            if duplicate or retired_nearby or same_trial:
+            if duplicate or retired_nearby or same_trial or too_close:
                 return
             platform = Platform(f"{self.code}:band:{event.kind}:{event.pivot}", {}, bounded_band([event.price], self.cfg.error_margin_pct))
             self.platforms.append(platform)
@@ -348,6 +359,13 @@ class PlatformEngine:
         self._snapshot(platform, index)
         if platform.snapshot:
             platform.last_state = platform.snapshot["platform_state"]
+
+    def _point_too_close(self, platform: Platform, event: ValidationEvent) -> bool:
+        """相邻验证点的枢轴下标至少相差 min_point_gap_bars。不设间距时直接通过。"""
+        gap = self.cfg.min_point_gap_bars
+        if gap is None:
+            return False
+        return any(abs(event.pivot - item.pivot) < gap for item in platform.events.values())
 
     def _line_already_drawn(self, platform: Platform) -> bool:
         """第一次凑满确认点数之后，这条线不再接收新点。两点候选还不算画成。"""
