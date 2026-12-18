@@ -140,6 +140,23 @@ def seeded_engine(closes):
     return engine
 
 
+def test_stale_line_ignores_a_late_cross_and_keeps_the_line_available():
+    """最新一个点早于 120 根时，这次上穿不开始突破。线仍可被以后的点重画。"""
+    closes = [9.8] * 140
+    closes[130] = 10.2
+    engine = seeded_engine(closes)
+    engine.cfg = config(max_line_staleness_bars=120)
+    for index in range(8, 131):
+        engine.feed(index)
+    platform = engine.platforms[0]
+    assert platform.observation is None
+    assert platform.can_start is True
+    fresh = seeded_engine(closes)
+    for index in range(8, 131):
+        fresh.feed(index)
+    assert fresh.platforms[0].observation is not None
+
+
 def test_plain_cross_enters_watch_without_pullback_and_does_not_use_today_evidence():
     engine = seeded_engine([9.8] * 8 + [10.02, 10.2, 10.8, 10.02, 10.8])
     engine.feed(8)
