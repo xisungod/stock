@@ -164,6 +164,8 @@ class StrategyConfig:
     require_low_above_prior_low: bool = False
     # 回踩确认日振幅必须小于前一日振幅。False 表示不比前后两日振幅。相等不算通过。
     require_range_below_prior: bool = False
+    # 回踩确认日振幅必须大于前一日振幅。False 表示不要求振幅放大。相等不算通过。
+    require_range_above_prior: bool = False
     # 同一条线上相邻验证点的枢轴至少相差这么多根。None 表示不限间距。
     min_point_gap_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
@@ -288,6 +290,8 @@ class StrategyConfig:
             raise ValueError("require_low_above_prior_low must be a bool")
         if not isinstance(self.require_range_below_prior, bool):
             raise ValueError("require_range_below_prior must be a bool")
+        if not isinstance(self.require_range_above_prior, bool):
+            raise ValueError("require_range_above_prior must be a bool")
         gap = self.min_point_gap_bars
         if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 1):
             raise ValueError("min_point_gap_bars must be a positive integer or None")
@@ -1626,7 +1630,7 @@ PULLBACK_CONDITIONS = (
     "gap_up_ok", "unfilled_gap_ok", "above_prior_open_ok", "higher_open_ok",
     "low_above_prior_open_ok", "high_above_prior_open_ok", "open_above_prior_low_ok",
     "close_above_prior_low_ok", "high_above_prior_low_ok", "high_above_prior_close_ok",
-    "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok",
+    "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok", "wider_range_ok",
 )
 
 
@@ -1690,6 +1694,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "open_above_prior_high_ok": _open_above_prior_high(df, cfg),
         "low_above_prior_low_ok": _low_above_prior_low(df, cfg),
         "narrower_range_ok": _range_below_prior(df, cfg),
+        "wider_range_ok": _range_above_prior(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -1844,6 +1849,17 @@ def _low_not_below_prior(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
     today = float(df["low"].iloc[-1])
     prior = float(df["low"].iloc[-2])
     return bool(np.isfinite(today) and np.isfinite(prior) and today + 1e-12 >= prior)
+
+
+def _range_above_prior(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日振幅必须大于前一日振幅。规则关闭时直接通过。相等、缺失或振幅为负都不通过。"""
+    if not cfg.require_range_above_prior:
+        return True
+    if len(df) < 2 or "high" not in df.columns or "low" not in df.columns:
+        return False
+    today = float(df["high"].iloc[-1]) - float(df["low"].iloc[-1])
+    prior = float(df["high"].iloc[-2]) - float(df["low"].iloc[-2])
+    return bool(np.isfinite(today) and np.isfinite(prior) and today >= 0 and prior >= 0 and today > prior)
 
 
 def _range_below_prior(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
