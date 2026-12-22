@@ -557,6 +557,32 @@ def test_lower_half_close_waits_for_a_day_in_the_upper_half():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_wide_range_waits_for_a_day_narrower_than_yesterday():
+    """确认日振幅不小于前一日时不当确认。相等也不算。下一天收窄并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    high = np.full(100, 11.8)
+    low = np.full(100, 11.2)
+    high[87], low[87] = 12.5, 11.5
+    high[88], low[88] = 12.5, 11.5
+    high[89], low[89] = 12.25, 11.75
+    default = find_triangles(pivots, close, high=high, low=low)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(
+        pivots, close, high=high, low=low, require_breakout_range_below_prior=True,
+    )
+    assert waited and waited[0]["entry"] == 89
+    equal_high = high.copy()
+    equal_low = low.copy()
+    equal_high[89], equal_low[89] = 12.5, 11.5
+    skipped = find_triangles(
+        pivots, close, high=equal_high, low=equal_low, require_breakout_range_below_prior=True,
+    )
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_flat_low_waits_for_a_day_that_lifts_the_prior_low():
     """确认日最低价不高于前一日时不当确认。相等也不算。下一天抬高并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
