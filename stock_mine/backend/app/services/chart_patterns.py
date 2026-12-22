@@ -189,6 +189,21 @@ def _range_above_prior(high: np.ndarray, low: np.ndarray, index: int) -> bool:
     return bool(np.isfinite(today) and np.isfinite(prior) and today >= 0 and prior >= 0 and today > prior)
 
 
+def _inside_bar(high: np.ndarray, low: np.ndarray, index: int) -> bool:
+    """当天是前一根的内包线。最高价严格低于前一根，最低价严格高于前一根。任一相等、缺失或没有前一根都不通过。"""
+    if index < 1:
+        return False
+    today_high = float(high[index])
+    today_low = float(low[index])
+    prior_high = float(high[index - 1])
+    prior_low = float(low[index - 1])
+    return bool(
+        np.isfinite(today_high) and np.isfinite(today_low)
+        and np.isfinite(prior_high) and np.isfinite(prior_low)
+        and today_high < prior_high and today_low > prior_low
+    )
+
+
 def _low_above_prior_low(low: np.ndarray, index: int) -> bool:
     """最低价高于前一根最低价。相等、缺失或没有前一根都不通过。"""
     if index < 1:
@@ -436,6 +451,7 @@ def find_triangles(
     require_breakout_low_above_prior_low: bool = False,
     require_breakout_range_below_prior: bool = False,
     require_breakout_range_above_prior: bool = False,
+    require_breakout_inside_bar: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
@@ -609,6 +625,12 @@ def find_triangles(
         high is None or low is None or len(high) != len(close) or len(low) != len(close)
     ):
         raise ValueError("要求确认日振幅大于前一日时必须提供与收盘等长的最高价和最低价")
+    if not isinstance(require_breakout_inside_bar, bool):
+        raise ValueError("确认日内包线必须是布尔值")
+    if require_breakout_inside_bar and (
+        high is None or low is None or len(high) != len(close) or len(low) != len(close)
+    ):
+        raise ValueError("要求确认日是前一日内包线时必须提供与收盘等长的最高价和最低价")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
     if min_anchor_gap_bars is not None and (
@@ -850,6 +872,9 @@ def find_triangles(
                 # 默认不比前后两日振幅谁更大。打开后，振幅不大于前一日的当天不算确认，继续等。相等不算通过。
                 if require_breakout_range_above_prior and not _range_above_prior(high, low, t):
                     continue
+                # 默认不要求内包。打开后，不是前一日内包线的当天不算确认，继续等。最高价或最低价任一相等都不算通过。
+                if require_breakout_inside_bar and not _inside_bar(high, low, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -1019,6 +1044,7 @@ def triangle_up_breakouts(
     require_breakout_low_above_prior_low: bool = False,
     require_breakout_range_below_prior: bool = False,
     require_breakout_range_above_prior: bool = False,
+    require_breakout_inside_bar: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
@@ -1067,6 +1093,7 @@ def triangle_up_breakouts(
     `require_breakout_low_above_prior_low` 默认关闭。打开后，确认日最低价必须高于前一日最低价。相等也不算通过。不高于的当天继续等。只用确认日最低价和前一日最低价。这不是最低价不得低于前一日，也不是最低价高于前一日收盘。
     `require_breakout_range_below_prior` 默认关闭。打开后，确认日振幅必须小于前一日振幅。相等也不算通过。不小于的当天继续等。只用确认日和前一日的最高价、最低价。这不是成交量低于前一日，也不是收盘位于当天振幅上半部。
     `require_breakout_range_above_prior` 默认关闭。打开后，确认日振幅必须大于前一日振幅。相等也不算通过。不大于的当天继续等。只用确认日和前一日的最高价、最低价。这不是成交量高于前一日，也不是收盘位于当天振幅上半部，也不是振幅小于前一日。
+    `require_breakout_inside_bar` 默认关闭。打开后，确认日必须是前一日的内包线：最高价严格低于前一日最高价，并且最低价严格高于前一日最低价。任一相等也不算通过。不满足的当天继续等。只用确认日和前一日的最高价、最低价。这不是振幅小于前一日，也不是最高价高于前一日最高价，也不是最低价高于前一日最低价。
     `min_anchor_gap_bars` 默认关闭。打开后，四个锚点里相邻两个的下标至少相差该根数。3 表示第 1 根和第 4 根可以，第 1 根和第 3 根不行。不够的四点组合不成立，后面的峰谷可以另组。
     """
     if min_touches_per_side < 2:
@@ -1142,6 +1169,7 @@ def triangle_up_breakouts(
         require_breakout_low_above_prior_low=require_breakout_low_above_prior_low,
         require_breakout_range_below_prior=require_breakout_range_below_prior,
         require_breakout_range_above_prior=require_breakout_range_above_prior,
+        require_breakout_inside_bar=require_breakout_inside_bar,
         min_anchor_gap_bars=min_anchor_gap_bars,
     ):
         entry = triangle.get("entry")
