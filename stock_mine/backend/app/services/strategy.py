@@ -170,6 +170,8 @@ class StrategyConfig:
     require_inside_bar: bool = False
     # 回踩确认日必须是前一日的外包线。False 表示不要求外包。最高价或最低价任一相等都不算通过。
     require_outside_bar: bool = False
+    # 回踩确认日必须同时创出更高的最高价和更高的最低价。False 表示不要求。任一相等都不算通过。
+    require_higher_high_and_higher_low: bool = False
     # 同一条线上相邻验证点的枢轴至少相差这么多根。None 表示不限间距。
     min_point_gap_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
@@ -300,6 +302,8 @@ class StrategyConfig:
             raise ValueError("require_inside_bar must be a bool")
         if not isinstance(self.require_outside_bar, bool):
             raise ValueError("require_outside_bar must be a bool")
+        if not isinstance(self.require_higher_high_and_higher_low, bool):
+            raise ValueError("require_higher_high_and_higher_low must be a bool")
         gap = self.min_point_gap_bars
         if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 1):
             raise ValueError("min_point_gap_bars must be a positive integer or None")
@@ -1639,7 +1643,7 @@ PULLBACK_CONDITIONS = (
     "low_above_prior_open_ok", "high_above_prior_open_ok", "open_above_prior_low_ok",
     "close_above_prior_low_ok", "high_above_prior_low_ok", "high_above_prior_close_ok",
     "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok", "wider_range_ok",
-    "inside_bar_ok", "outside_bar_ok",
+    "inside_bar_ok", "outside_bar_ok", "higher_high_and_low_ok",
 )
 
 
@@ -1706,6 +1710,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "wider_range_ok": _range_above_prior(df, cfg),
         "inside_bar_ok": _inside_bar(df, cfg),
         "outside_bar_ok": _outside_bar(df, cfg),
+        "higher_high_and_low_ok": _higher_high_and_higher_low(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -1912,6 +1917,27 @@ def _outside_bar(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
         np.isfinite(today_high) and np.isfinite(today_low)
         and np.isfinite(prior_high) and np.isfinite(prior_low)
         and today_high > prior_high and today_low < prior_low
+    )
+
+
+def _higher_high_and_higher_low(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日必须同时创出更高的最高价和更高的最低价。规则关闭时直接通过。
+
+    最高价必须严格高于前一日最高价，最低价必须严格高于前一日最低价。
+    任一相等、缺失或不够历史都不通过。
+    """
+    if not cfg.require_higher_high_and_higher_low:
+        return True
+    if len(df) < 2 or "high" not in df.columns or "low" not in df.columns:
+        return False
+    today_high = float(df["high"].iloc[-1])
+    today_low = float(df["low"].iloc[-1])
+    prior_high = float(df["high"].iloc[-2])
+    prior_low = float(df["low"].iloc[-2])
+    return bool(
+        np.isfinite(today_high) and np.isfinite(today_low)
+        and np.isfinite(prior_high) and np.isfinite(prior_low)
+        and today_high > prior_high and today_low > prior_low
     )
 
 
