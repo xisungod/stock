@@ -557,6 +557,37 @@ def test_lower_half_close_waits_for_a_day_in_the_upper_half():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_rising_bar_waits_for_a_day_that_lowers_high_and_low():
+    """确认日没有同时降低最高价和最低价时不当确认。任一相等也不算。下一天同时降低并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    high = np.full(100, 11.8)
+    low = np.full(100, 11.2)
+    high[87], low[87] = 12.6, 11.8
+    high[88], low[88] = 12.5, 11.9
+    high[89], low[89] = 12.3, 11.7
+    default = find_triangles(pivots, close, high=high, low=low)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(
+        pivots, close, high=high, low=low, require_breakout_lower_high_and_lower_low=True,
+    )
+    assert waited and waited[0]["entry"] == 89
+    high_equal = high.copy()
+    high_equal[89] = 12.5
+    skipped_high = find_triangles(
+        pivots, close, high=high_equal, low=low, require_breakout_lower_high_and_lower_low=True,
+    )
+    assert all(item.get("entry") is None for item in skipped_high)
+    low_equal = low.copy()
+    low_equal[89] = 11.9
+    skipped_low = find_triangles(
+        pivots, close, high=high, low=low_equal, require_breakout_lower_high_and_lower_low=True,
+    )
+    assert all(item.get("entry") is None for item in skipped_low)
+
+
 def test_flat_bar_waits_for_a_day_that_lifts_high_and_low():
     """确认日没有同时抬高最高价和最低价时不当确认。任一相等也不算。下一天同时抬高并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
