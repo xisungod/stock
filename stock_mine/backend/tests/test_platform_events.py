@@ -15,6 +15,8 @@ def config(**changes):
         precision_engine="platform_events", signal_offset=0, min_history_bars=10,
         ma_period=5, ma_slope_days=2, max_line_distance_pct=0,
         max_prebreakout_extension_pct=None, prebreakout_reject_above_days=None,
+        # 夹具每根实体都是 0.02，相等不算大于前一日。实体门槛另有用例。
+        require_body_above_prior=False,
     ), **changes)
 
 

@@ -36,6 +36,8 @@ def bars_and_line(age):
     bars.loc[BREAKOUT_INDEX, "volume"] = 3000
     if age:
         bars.loc[len(bars) - 1, "low"] = 10.02
+        # 默认要求确认日实体大于前一日。夹具其余各根实体都是 0.02，确认日加大到 0.04。
+        bars.loc[len(bars) - 1, "open"] = float(closes[-1]) - 0.04
     bars.loc[[20, 60, 100], "high"] = 10
     bars["ma"] = bars.close.rolling(20).mean()
     line = KeyLine(

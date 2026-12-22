@@ -21,6 +21,8 @@ def fixture():
         "low": close - .1, "volume": volume,
     })
     bars.loc[24, "low"] = 10
+    # 默认要求确认日实体大于前一日。其余各根实体是 0.02，确认日加大到 0.04。
+    bars.loc[24, "open"] = 10.06
     bars["ma"] = bars.close.rolling(5).mean()
     line = KeyLine(
         price=10, strength=3, touch_indices=[2, 6, 10],

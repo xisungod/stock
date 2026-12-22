@@ -174,6 +174,8 @@ class StrategyConfig:
     require_higher_high_and_higher_low: bool = False
     # 回踩确认日必须同时创出更低的最高价和更低的最低价。False 表示不要求。任一相等都不算通过。
     require_lower_high_and_lower_low: bool = False
+    # 回踩确认日实体必须严格大于前一日实体。新精准线扫描默认打开。相等不算通过。实体是开盘与收盘之差的绝对值。
+    require_body_above_prior: bool = True
     # 同一条线上相邻验证点的枢轴至少相差这么多根。None 表示不限间距。
     min_point_gap_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
@@ -308,6 +310,8 @@ class StrategyConfig:
             raise ValueError("require_higher_high_and_higher_low must be a bool")
         if not isinstance(self.require_lower_high_and_lower_low, bool):
             raise ValueError("require_lower_high_and_lower_low must be a bool")
+        if not isinstance(self.require_body_above_prior, bool):
+            raise ValueError("require_body_above_prior must be a bool")
         gap = self.min_point_gap_bars
         if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 1):
             raise ValueError("min_point_gap_bars must be a positive integer or None")
@@ -495,6 +499,11 @@ def build_strategy_config(params: dict[str, Any]) -> StrategyConfig:
         max_event_age_bars=optional("max_event_age_bars", int),
         triangle_max_close_extension_pct=optional("triangle_max_close_extension_pct", float),
         market_filter=params.get("market_filter") or "off",
+        # 旧批次没有这个字段时仍关闭。联合筛选这一轮不改，只有精准线扫描用新默认。
+        require_body_above_prior=(
+            False if mode == "combined" or "require_body_above_prior" not in params
+            else bool(params["require_body_above_prior"])
+        ),
         **{name: params[name] for name in ("include_chart", "confirmed_event_count", "min_line_strength")
            if name in params},
     )
@@ -1648,6 +1657,7 @@ PULLBACK_CONDITIONS = (
     "close_above_prior_low_ok", "high_above_prior_low_ok", "high_above_prior_close_ok",
     "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok", "wider_range_ok",
     "inside_bar_ok", "outside_bar_ok", "higher_high_and_low_ok", "lower_high_and_low_ok",
+    "wider_body_ok",
 )
 
 
@@ -1716,6 +1726,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "outside_bar_ok": _outside_bar(df, cfg),
         "higher_high_and_low_ok": _higher_high_and_higher_low(df, cfg),
         "lower_high_and_low_ok": _lower_high_and_lower_low(df, cfg),
+        "wider_body_ok": _body_above_prior(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -1965,6 +1976,21 @@ def _lower_high_and_lower_low(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
         and np.isfinite(prior_high) and np.isfinite(prior_low)
         and today_high < prior_high and today_low < prior_low
     )
+
+
+def _body_above_prior(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日实体必须严格大于前一日实体。规则关闭时直接通过。
+
+    实体是收盘价与开盘价之差的绝对值，不含上下影线。阴线同样按绝对值计算。
+    相等、缺失或不够历史都不通过。
+    """
+    if not cfg.require_body_above_prior:
+        return True
+    if len(df) < 2 or "open" not in df.columns or "close" not in df.columns:
+        return False
+    today = abs(float(df["close"].iloc[-1]) - float(df["open"].iloc[-1]))
+    prior = abs(float(df["close"].iloc[-2]) - float(df["open"].iloc[-2]))
+    return bool(np.isfinite(today) and np.isfinite(prior) and today > prior)
 
 
 def _range_below_prior(df: pd.DataFrame, cfg: StrategyConfig) -> bool:

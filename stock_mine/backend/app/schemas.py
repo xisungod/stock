@@ -31,6 +31,8 @@ class RuleDefaults(BaseModel):
     # 「修复后规则 + 偏弱不买」留出段 95% 下限 < 0，没有通过预设标准，因此不默认降级；
     # downgrade 偏弱时买入预警降为观察，off 不评估。
     market_filter: MarketFilter = "risk"
+    # 回踩确认日实体必须严格大于前一日实体。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_body_above_prior: bool = True
 
 
 def validate_backtest_lookback(value: int) -> int:

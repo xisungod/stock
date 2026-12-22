@@ -27,6 +27,8 @@ def _config(**overrides) -> StrategyConfig:
         "require_pullback": False,
         "max_pullback_days": None,
         "require_breakout_volume": True,
+        # 这些夹具的确认日实体不大于前一日。实体门槛另有用例，这里固定关闭，避免改写原有意图。
+        "require_body_above_prior": False,
         # 这些用例验证的是突破/回踩/趋势逻辑，用的是 22 根 K 线的小数据集。
         # 显式固定波峰参数，避免生产默认值调整时误伤这些用例的原有意图。
         # 同理固定摆动阈值：这些夹具只有 22 根、振幅约 5%，而按 ATR 换算出的
