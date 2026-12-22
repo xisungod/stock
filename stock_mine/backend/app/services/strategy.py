@@ -180,6 +180,8 @@ class StrategyConfig:
     require_body_at_least_1_5x_prior: bool = False
     # 回踩确认日收盘必须严格高于前一日最高价与最低价的中点。False 表示不比这个中点。相等不算通过。
     require_close_above_prior_mid: bool = False
+    # 回踩确认日实体至少达到当天振幅的一半。False 表示不比实体和当天振幅。恰好一半算通过。当天振幅为 0 时不通过。
+    require_body_at_least_half_range: bool = False
     # 同一条线上相邻验证点的枢轴至少相差这么多根。None 表示不限间距。
     min_point_gap_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
@@ -320,6 +322,8 @@ class StrategyConfig:
             raise ValueError("require_body_at_least_1_5x_prior must be a bool")
         if not isinstance(self.require_close_above_prior_mid, bool):
             raise ValueError("require_close_above_prior_mid must be a bool")
+        if not isinstance(self.require_body_at_least_half_range, bool):
+            raise ValueError("require_body_at_least_half_range must be a bool")
         gap = self.min_point_gap_bars
         if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 1):
             raise ValueError("min_point_gap_bars must be a positive integer or None")
@@ -1665,7 +1669,7 @@ PULLBACK_CONDITIONS = (
     "close_above_prior_low_ok", "high_above_prior_low_ok", "high_above_prior_close_ok",
     "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok", "wider_range_ok",
     "inside_bar_ok", "outside_bar_ok", "higher_high_and_low_ok", "lower_high_and_low_ok",
-    "wider_body_ok", "body_1_5x_ok", "close_above_prior_mid_ok",
+    "wider_body_ok", "body_1_5x_ok", "close_above_prior_mid_ok", "body_half_range_ok",
 )
 
 
@@ -1737,6 +1741,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "wider_body_ok": _body_above_prior(df, cfg),
         "body_1_5x_ok": _body_at_least_1_5x_prior(df, cfg),
         "close_above_prior_mid_ok": _close_above_prior_mid(df, cfg),
+        "body_half_range_ok": _body_at_least_half_range(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -2039,6 +2044,28 @@ def _close_above_prior_mid(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
     if not (np.isfinite(close) and np.isfinite(prior_high) and np.isfinite(prior_low)):
         return False
     return bool(close > (prior_high + prior_low) / 2)
+
+
+def _body_at_least_half_range(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日实体至少达到当天振幅的一半。规则关闭时直接通过。
+
+    实体是收盘价与开盘价之差的绝对值，振幅是最高价减最低价。恰好一半算通过。
+    当天振幅为 0、振幅为负或价格缺失都不通过。只用确认日当天的开高低收。
+    """
+    if not cfg.require_body_at_least_half_range:
+        return True
+    if df.empty or any(name not in df.columns for name in ("open", "high", "low", "close")):
+        return False
+    opened = float(df["open"].iloc[-1])
+    high = float(df["high"].iloc[-1])
+    low = float(df["low"].iloc[-1])
+    close = float(df["close"].iloc[-1])
+    if not all(np.isfinite(value) for value in (opened, high, low, close)):
+        return False
+    span = high - low
+    if span <= 0:
+        return False
+    return bool(abs(close - opened) >= span / 2)
 
 
 def _range_below_prior(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
