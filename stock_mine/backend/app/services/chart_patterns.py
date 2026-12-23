@@ -267,6 +267,19 @@ def _body_below_prior(open_: np.ndarray, close: np.ndarray, index: int) -> bool:
     return bool(np.isfinite(today) and np.isfinite(prior) and today < prior)
 
 
+def _body_at_least_1_5x_prior(open_: np.ndarray, close: np.ndarray, index: int) -> bool:
+    """当天实体至少达到前一日实体的 1.5 倍。恰好 1.5 倍算通过。前一日实体为 0 时，只有当天实体严格大于 0 才通过。"""
+    if index < 1:
+        return False
+    today = abs(float(close[index]) - float(open_[index]))
+    prior = abs(float(close[index - 1]) - float(open_[index - 1]))
+    if not (np.isfinite(today) and np.isfinite(prior)):
+        return False
+    if prior == 0:
+        return bool(today > 0)
+    return bool(today >= 1.5 * prior)
+
+
 def _close_above_prior_mid(high: np.ndarray, low: np.ndarray, close: np.ndarray, index: int) -> bool:
     """当天收盘必须严格高于前一日最高价与最低价的中点。相等、缺失或没有前一根都不通过。"""
     if index < 1:
@@ -588,6 +601,7 @@ def find_triangles(
     require_breakout_lower_shadow_above_upper: bool = False,
     require_breakout_upper_shadow_above_lower: bool = False,
     require_breakout_close_equals_high: bool = False,
+    require_breakout_body_at_least_1_5x_prior: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
@@ -824,6 +838,10 @@ def find_triangles(
         raise ValueError("确认日收盘等于最高价必须是布尔值")
     if require_breakout_close_equals_high and (high is None or len(high) != len(close)):
         raise ValueError("要求确认日收盘等于最高价时必须提供与收盘等长的最高价")
+    if not isinstance(require_breakout_body_at_least_1_5x_prior, bool):
+        raise ValueError("确认日实体至少达到前一日 1.5 倍必须是布尔值")
+    if require_breakout_body_at_least_1_5x_prior and (open_ is None or len(open_) != len(close)):
+        raise ValueError("要求确认日实体至少达到前一日 1.5 倍时必须提供与收盘等长的开盘价")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
     if min_anchor_gap_bars is not None and (
@@ -1098,6 +1116,9 @@ def find_triangles(
                 # 默认不要求收在最高价。打开后，收盘低于最高价的当天不算确认，继续等。
                 if require_breakout_close_equals_high and not _close_equals_high(high, close, t):
                     continue
+                # 默认不收紧到 1.5 倍。打开后，实体不到前一日 1.5 倍的当天不算确认，继续等。恰好 1.5 倍算通过。
+                if require_breakout_body_at_least_1_5x_prior and not _body_at_least_1_5x_prior(open_, close, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -1278,6 +1299,7 @@ def triangle_up_breakouts(
     require_breakout_lower_shadow_above_upper: bool = False,
     require_breakout_upper_shadow_above_lower: bool = False,
     require_breakout_close_equals_high: bool = False,
+    require_breakout_body_at_least_1_5x_prior: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
@@ -1337,6 +1359,7 @@ def triangle_up_breakouts(
     `require_breakout_lower_shadow_above_upper` 默认关闭。打开后，确认日下影线必须严格大于上影线。上影线是最高价减去开盘和收盘里较高的那个，下影线是开盘和收盘里较低的那个减去最低价。相等也不算通过。不满足的当天继续等。只用确认日当天的开高低收。这不是上影线不超过实体，也不是下影线至少等于实体，也不是收盘位于当天振幅上半部，也不是阳线确认。
     `require_breakout_upper_shadow_above_lower` 默认关闭。打开后，确认日上影线必须严格大于下影线。上影线是最高价减去开盘和收盘里较高的那个，下影线是开盘和收盘里较低的那个减去最低价。相等也不算通过。不满足的当天继续等。只用确认日当天的开高低收。这不是上影线不超过实体，也不是下影线至少等于实体，也不是阳线确认，也不是下影线大于上影线。
     `require_breakout_close_equals_high` 默认关闭。打开后，确认日收盘必须等于当天最高价，也就是没有上影线。收盘低于最高价的当天继续等。只用确认日当天的收盘和最高价。这不是上影线不超过实体，也不是收盘位于当天振幅上半部，也不是上影线大于下影线，也不是阳线确认。
+    `require_breakout_body_at_least_1_5x_prior` 默认关闭。打开后，确认日实体至少达到前一日实体的 1.5 倍。实体是收盘与开盘之差的绝对值，不含上下影线。阴线同样按绝对值计算。恰好 1.5 倍算通过。前一日实体为 0 时，只有当天实体严格大于 0 才通过。不满足的当天继续等。只用确认日和前一日的开盘、收盘。这不是实体大于前一日，也不是实体小于前一日，也不是振幅比较，也不是阳线确认。
     `min_anchor_gap_bars` 默认关闭。打开后，四个锚点里相邻两个的下标至少相差该根数。3 表示第 1 根和第 4 根可以，第 1 根和第 3 根不行。不够的四点组合不成立，后面的峰谷可以另组。
     """
     if min_touches_per_side < 2:
@@ -1367,6 +1390,7 @@ def triangle_up_breakouts(
         or require_breakout_open_above_prior_high
         or require_breakout_body_above_prior
         or require_breakout_body_below_prior
+        or require_breakout_body_at_least_1_5x_prior
         or require_breakout_body_at_least_half_range
         or require_breakout_lower_shadow_above_upper
         or require_breakout_upper_shadow_above_lower
@@ -1428,6 +1452,7 @@ def triangle_up_breakouts(
         require_breakout_lower_shadow_above_upper=require_breakout_lower_shadow_above_upper,
         require_breakout_upper_shadow_above_lower=require_breakout_upper_shadow_above_lower,
         require_breakout_close_equals_high=require_breakout_close_equals_high,
+        require_breakout_body_at_least_1_5x_prior=require_breakout_body_at_least_1_5x_prior,
         min_anchor_gap_bars=min_anchor_gap_bars,
     ):
         entry = triangle.get("entry")

@@ -557,6 +557,31 @@ def test_lower_half_close_waits_for_a_day_in_the_upper_half():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_body_below_1_5x_prior_waits_for_a_day_that_reaches_1_5x():
+    """确认日实体不到前一日 1.5 倍时不当确认。恰好 1.5 倍算通过。下一天达到 1.5 倍并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[87] = 11.5
+    close[88] = 12.5
+    close[89] = 12.5
+    opened = close.copy()
+    opened[87] = 11.0
+    opened[88] = 12.0
+    opened[89] = 11.75
+    default = find_triangles(pivots, close, open_=opened)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(
+        pivots, close, open_=opened, require_breakout_body_at_least_1_5x_prior=True,
+    )
+    assert waited and waited[0]["entry"] == 89
+    short = opened.copy()
+    short[89] = 12.0
+    skipped = find_triangles(
+        pivots, close, open_=short, require_breakout_body_at_least_1_5x_prior=True,
+    )
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_close_below_high_waits_for_a_day_that_closes_at_the_high():
     """确认日收盘低于最高价时不当确认。下一天收盘等于最高价并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
