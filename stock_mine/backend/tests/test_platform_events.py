@@ -17,6 +17,8 @@ def config(**changes):
         max_prebreakout_extension_pct=None, prebreakout_reject_above_days=None,
         # 夹具每根实体都是 0.02，相等不算大于前一日。实体门槛另有用例。
         require_body_above_prior=False,
+        # 夹具确认日收盘高于开盘。阴线门槛另有用例。
+        require_bearish_confirm=False,
     ), **changes)
 
 

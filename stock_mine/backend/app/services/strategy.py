@@ -120,6 +120,8 @@ class StrategyConfig:
     max_post_breakout_close_break_pct: float | None = None
     # 回踩确认日收盘必须高于开盘。False 表示不看阴阳。
     require_bullish_confirm: bool = False
+    # 回踩确认日收盘必须严格低于开盘。新精准线扫描默认打开。收盘等于开盘不算通过。
+    require_bearish_confirm: bool = True
     # 回踩确认日收盘必须高于前一日收盘。False 表示不和前一日收盘比。
     require_higher_close: bool = False
     # 回踩确认日最低价不得低于前一日最低价。False 表示不和前一日最低价比。相等算守住。
@@ -270,6 +272,8 @@ class StrategyConfig:
             raise ValueError("freeze_line_after_draw must be a bool")
         if not isinstance(self.require_bullish_confirm, bool):
             raise ValueError("require_bullish_confirm must be a bool")
+        if not isinstance(self.require_bearish_confirm, bool):
+            raise ValueError("require_bearish_confirm must be a bool")
         if not isinstance(self.require_higher_close, bool):
             raise ValueError("require_higher_close must be a bool")
         if not isinstance(self.require_low_not_below_prior, bool):
@@ -531,6 +535,11 @@ def build_strategy_config(params: dict[str, Any]) -> StrategyConfig:
         require_body_above_prior=(
             False if mode == "combined" or "require_body_above_prior" not in params
             else bool(params["require_body_above_prior"])
+        ),
+        # 旧批次没有这个字段时仍关闭。联合筛选不改，只有精准线扫描用新默认。
+        require_bearish_confirm=(
+            False if mode == "combined" or "require_bearish_confirm" not in params
+            else bool(params["require_bearish_confirm"])
         ),
         **{name: params[name] for name in ("include_chart", "confirmed_event_count", "min_line_strength")
            if name in params},
@@ -1687,7 +1696,7 @@ PULLBACK_CONDITIONS = (
     "inside_bar_ok", "outside_bar_ok", "higher_high_and_low_ok", "lower_high_and_low_ok",
     "wider_body_ok", "body_1_5x_ok", "close_above_prior_mid_ok", "body_half_range_ok",
     "lower_shadow_above_upper_ok", "upper_shadow_above_lower_ok", "close_equals_high_ok",
-    "close_equals_low_ok",
+    "close_equals_low_ok", "bearish_ok",
 )
 
 
@@ -1729,6 +1738,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "ma_stack_ok": _moving_averages_stacked(df, cfg),
         "ma_slopes_ok": _moving_averages_rising(df, cfg),
         "bullish_ok": _close_above_open(df, cfg),
+        "bearish_ok": _close_below_open(df, cfg),
         "higher_close_ok": _close_above_prior_close(df, cfg),
         "higher_low_ok": _low_not_below_prior(df, cfg),
         "upper_half_ok": _close_in_upper_half(df, cfg),
@@ -2338,6 +2348,17 @@ def _close_above_prior_close(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
     closed = float(df["close"].iloc[-1])
     prior = float(df["close"].iloc[-2])
     return bool(np.isfinite(closed) and np.isfinite(prior) and closed > prior)
+
+
+def _close_below_open(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日收盘必须严格低于开盘。规则关闭时直接通过。相等、缺失都不算阴线。"""
+    if not cfg.require_bearish_confirm:
+        return True
+    if "open" not in df.columns or df.empty:
+        return False
+    opened = float(df["open"].iloc[-1])
+    closed = float(df["close"].iloc[-1])
+    return bool(np.isfinite(opened) and np.isfinite(closed) and closed < opened)
 
 
 def _close_above_open(df: pd.DataFrame, cfg: StrategyConfig) -> bool:

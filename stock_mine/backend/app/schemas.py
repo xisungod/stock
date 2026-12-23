@@ -33,6 +33,8 @@ class RuleDefaults(BaseModel):
     market_filter: MarketFilter = "risk"
     # 回踩确认日实体必须严格大于前一日实体。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
     require_body_above_prior: bool = True
+    # 回踩确认日收盘必须严格低于开盘。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_bearish_confirm: bool = True
 
 
 def validate_backtest_lookback(value: int) -> int:

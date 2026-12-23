@@ -32,7 +32,8 @@ def fixture():
     cfg = StrategyConfig(signal_offset=0, min_history_bars=20, ma_period=5,
                          ma_slope_days=3, include_chart=False, max_prebreakout_extension_pct=.20,
                          prebreakout_reject_above_days=None, require_pullback=False,
-                         max_pullback_days=None, require_breakout_volume=True)
+                         max_pullback_days=None, require_breakout_volume=True,
+                         require_bearish_confirm=False)
     return bars, line, cfg
 
 
