@@ -1059,6 +1059,25 @@ def test_anchors_two_bars_apart_do_not_form_when_the_gap_is_three():
     assert find_triangles(wide, close, min_anchor_gap_bars=3)
 
 
+def test_bullish_close_waits_for_a_day_that_closes_below_the_open():
+    """确认日收盘不低于开盘时不当确认。相等也不算。下一天收阴并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    opened = close.copy()
+    opened[88] = 12.00
+    opened[89] = 12.40
+    default = find_triangles(pivots, close, open_=opened)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, open_=opened, require_bearish_breakout=True)
+    assert waited and waited[0]["entry"] == 89
+    equal = opened.copy()
+    equal[89] = 12.15
+    skipped = find_triangles(pivots, close, open_=equal, require_bearish_breakout=True)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_bearish_breakout_waits_for_a_day_that_closes_above_the_open():
     """确认日收盘不高于开盘时不当确认。下一天收阳并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))

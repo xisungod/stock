@@ -496,6 +496,15 @@ def _close_above_open(opened: np.ndarray, close: np.ndarray, index: int) -> bool
     return bool(np.isfinite(opening) and np.isfinite(closing) and closing > opening)
 
 
+def _close_below_open(opened: np.ndarray, close: np.ndarray, index: int) -> bool:
+    """收盘严格低于开盘才算阴线。相等或缺失都不通过。"""
+    if index < 0 or index >= len(opened) or index >= len(close):
+        return False
+    opening = float(opened[index])
+    closing = float(close[index])
+    return bool(np.isfinite(opening) and np.isfinite(closing) and closing < opening)
+
+
 def _moving_averages_rising(close: np.ndarray, index: int, lag: int = 5) -> bool:
     """5、10、20 日均线都高于各自 lag 根之前。只用截至当天的收盘。不够或没有抬高时不放行。"""
     if lag < 1 or index < 19 + lag:
@@ -567,6 +576,7 @@ def find_triangles(
     min_up_break_pct: float | None = None,
     open_: np.ndarray | None = None,
     require_bullish_breakout: bool = False,
+    require_bearish_breakout: bool = False,
     require_higher_breakout_close: bool = False,
     require_breakout_low_hold: bool = False,
     require_breakout_close_upper_half: bool = False,
@@ -844,6 +854,10 @@ def find_triangles(
         raise ValueError("要求确认日实体至少达到前一日 1.5 倍时必须提供与收盘等长的开盘价")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
+    if not isinstance(require_bearish_breakout, bool):
+        raise ValueError("确认日阴线确认必须是布尔值")
+    if require_bearish_breakout and (open_ is None or len(open_) != len(close)):
+        raise ValueError("要求确认日收阴时必须提供与收盘等长的开盘价")
     if min_anchor_gap_bars is not None and (
         isinstance(min_anchor_gap_bars, bool) or not isinstance(min_anchor_gap_bars, int) or min_anchor_gap_bars < 1
     ):
@@ -1013,6 +1027,9 @@ def find_triangles(
                     continue
                 # 默认不看阴阳。打开后，收盘不高于开盘的当天不算确认，继续等。
                 if require_bullish_breakout and not _close_above_open(open_, close, t):
+                    continue
+                # 默认不要求阴线。打开后，收盘不低于开盘的当天不算确认，继续等。相等也不算通过。
+                if require_bearish_breakout and not _close_below_open(open_, close, t):
                     continue
                 # 默认不和前一日收盘比。打开后，收盘不高于前一日的当天不算确认，继续等。
                 if require_higher_breakout_close and not _close_above_prior(close, t):
@@ -1265,6 +1282,7 @@ def triangle_up_breakouts(
     require_breakout_ma_slopes: bool = False,
     min_up_break_pct: float | None = None,
     require_bullish_breakout: bool = False,
+    require_bearish_breakout: bool = False,
     require_higher_breakout_close: bool = False,
     require_breakout_low_hold: bool = False,
     require_breakout_close_upper_half: bool = False,
@@ -1325,6 +1343,7 @@ def triangle_up_breakouts(
     `require_breakout_ma_slopes` 默认关闭。打开后，确认日 5、10、20 日均线都要高于各自 5 根之前。三条都只用截至当天的收盘。有一条没抬高的当天继续等。这不是短均线在上。
     `min_up_break_pct` 默认关闭，向上确认仍是收盘越过上沿 0.5%。打开后只抬高这一档最小越过幅度。不够的当天继续等。形成期是否守在轨道内、向下跌破仍用 0.5%。这不是收盘不得高于上沿 3.5%。
     `require_bullish_breakout` 默认关闭。打开后，确认日收盘必须高于开盘。收盘不高于开盘的当天继续等。相等也不算通过。
+    `require_bearish_breakout` 默认关闭。打开后，确认日收盘必须严格低于开盘。收盘不低于开盘的当天继续等。相等也不算通过。这是阳线确认的反向。
     `require_higher_breakout_close` 默认关闭。打开后，确认日收盘必须高于前一日收盘。不高于的当天继续等。相等也不算通过。这不是阳线确认。
     `require_breakout_low_hold` 默认关闭。打开后，确认日最低价不得低于前一日最低价。相等算守住。跌破的当天继续等。这不是收盘高于前一日。
     `require_breakout_close_upper_half` 默认关闭。打开后，确认日收盘不得低于最低价加上高低差的一半。中点算上半部。收在下半部的当天继续等。这不是阳线，也不是越过上沿的幅度。
@@ -1379,7 +1398,7 @@ def triangle_up_breakouts(
     )
     volume = bars["volume"].to_numpy(dtype=float) if needs_volume else None
     opened = bars["open"].to_numpy(dtype=float) if (
-        require_bullish_breakout or require_breakout_upper_shadow_within_body
+        require_bullish_breakout or require_bearish_breakout or require_breakout_upper_shadow_within_body
         or require_breakout_lower_shadow_covers_body
         or require_breakout_open_above_prior_close
         or require_breakout_close_above_prior_open
@@ -1418,6 +1437,7 @@ def triangle_up_breakouts(
         min_up_break_pct=min_up_break_pct,
         open_=opened,
         require_bullish_breakout=require_bullish_breakout,
+        require_bearish_breakout=require_bearish_breakout,
         require_higher_breakout_close=require_higher_breakout_close,
         require_breakout_low_hold=require_breakout_low_hold,
         require_breakout_close_upper_half=require_breakout_close_upper_half,
