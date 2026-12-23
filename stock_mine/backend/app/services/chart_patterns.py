@@ -323,6 +323,13 @@ def _upper_shadow_above_lower(open_: np.ndarray, high: np.ndarray, low: np.ndarr
     return bool(upper > lower)
 
 
+def _close_equals_high(high: np.ndarray, close: np.ndarray, index: int) -> bool:
+    """当天收盘必须等于当天最高价。收盘低于最高价、收盘高于最高价或价格缺失都不通过。"""
+    today_close = float(close[index])
+    today_high = float(high[index])
+    return bool(np.isfinite(today_close) and np.isfinite(today_high) and today_close == today_high)
+
+
 def _low_above_prior_low(low: np.ndarray, index: int) -> bool:
     """最低价高于前一根最低价。相等、缺失或没有前一根都不通过。"""
     if index < 1:
@@ -580,6 +587,7 @@ def find_triangles(
     require_breakout_body_at_least_half_range: bool = False,
     require_breakout_lower_shadow_above_upper: bool = False,
     require_breakout_upper_shadow_above_lower: bool = False,
+    require_breakout_close_equals_high: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     if min_span_bars < 0 or max_span_bars < min_span_bars:
@@ -812,6 +820,10 @@ def find_triangles(
         or len(open_) != len(close) or len(high) != len(close) or len(low) != len(close)
     ):
         raise ValueError("要求确认日上影线大于下影线时必须提供与收盘等长的开盘价、最高价和最低价")
+    if not isinstance(require_breakout_close_equals_high, bool):
+        raise ValueError("确认日收盘等于最高价必须是布尔值")
+    if require_breakout_close_equals_high and (high is None or len(high) != len(close)):
+        raise ValueError("要求确认日收盘等于最高价时必须提供与收盘等长的最高价")
     if require_bullish_breakout and (open_ is None or len(open_) != len(close)):
         raise ValueError("要求确认日收阳时必须提供与收盘等长的开盘价")
     if min_anchor_gap_bars is not None and (
@@ -1083,6 +1095,9 @@ def find_triangles(
                 # 默认不比上影线是否长于下影线。打开后，上影线不大于下影线的当天不算确认，继续等。相等不算通过。
                 if require_breakout_upper_shadow_above_lower and not _upper_shadow_above_lower(open_, high, low, close, t):
                     continue
+                # 默认不要求收在最高价。打开后，收盘低于最高价的当天不算确认，继续等。
+                if require_breakout_close_equals_high and not _close_equals_high(high, close, t):
+                    continue
                 item.update(outcome="up", end=t, direction="up", entry=t if close[t] >= item["stop"] else None)
                 break
             if close[t] < lower(t) * (1 - TRIANGLE_BREAK_PCT):
@@ -1262,6 +1277,7 @@ def triangle_up_breakouts(
     require_breakout_body_at_least_half_range: bool = False,
     require_breakout_lower_shadow_above_upper: bool = False,
     require_breakout_upper_shadow_above_lower: bool = False,
+    require_breakout_close_equals_high: bool = False,
     min_anchor_gap_bars: int | None = None,
 ) -> list[dict[str, Any]]:
     """向上突破的确认日。每个形态最多一笔，确认日是收盘越过上沿的那一根。
@@ -1320,6 +1336,7 @@ def triangle_up_breakouts(
     `require_breakout_body_at_least_half_range` 默认关闭。打开后，确认日实体至少达到当天振幅的一半。实体是收盘与开盘之差的绝对值，振幅是最高价减最低价。恰好一半算通过。当天振幅为 0 时不通过。不满足的当天继续等。只用确认日当天的开高低收。这不是收盘位于当天振幅上半部，也不是上影线不超过实体，也不是阳线确认，也不是实体大于前一日。
     `require_breakout_lower_shadow_above_upper` 默认关闭。打开后，确认日下影线必须严格大于上影线。上影线是最高价减去开盘和收盘里较高的那个，下影线是开盘和收盘里较低的那个减去最低价。相等也不算通过。不满足的当天继续等。只用确认日当天的开高低收。这不是上影线不超过实体，也不是下影线至少等于实体，也不是收盘位于当天振幅上半部，也不是阳线确认。
     `require_breakout_upper_shadow_above_lower` 默认关闭。打开后，确认日上影线必须严格大于下影线。上影线是最高价减去开盘和收盘里较高的那个，下影线是开盘和收盘里较低的那个减去最低价。相等也不算通过。不满足的当天继续等。只用确认日当天的开高低收。这不是上影线不超过实体，也不是下影线至少等于实体，也不是阳线确认，也不是下影线大于上影线。
+    `require_breakout_close_equals_high` 默认关闭。打开后，确认日收盘必须等于当天最高价，也就是没有上影线。收盘低于最高价的当天继续等。只用确认日当天的收盘和最高价。这不是上影线不超过实体，也不是收盘位于当天振幅上半部，也不是上影线大于下影线，也不是阳线确认。
     `min_anchor_gap_bars` 默认关闭。打开后，四个锚点里相邻两个的下标至少相差该根数。3 表示第 1 根和第 4 根可以，第 1 根和第 3 根不行。不够的四点组合不成立，后面的峰谷可以另组。
     """
     if min_touches_per_side < 2:
@@ -1410,6 +1427,7 @@ def triangle_up_breakouts(
         require_breakout_body_at_least_half_range=require_breakout_body_at_least_half_range,
         require_breakout_lower_shadow_above_upper=require_breakout_lower_shadow_above_upper,
         require_breakout_upper_shadow_above_lower=require_breakout_upper_shadow_above_lower,
+        require_breakout_close_equals_high=require_breakout_close_equals_high,
         min_anchor_gap_bars=min_anchor_gap_bars,
     ):
         entry = triangle.get("entry")

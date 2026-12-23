@@ -557,6 +557,25 @@ def test_lower_half_close_waits_for_a_day_in_the_upper_half():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_close_below_high_waits_for_a_day_that_closes_at_the_high():
+    """确认日收盘低于最高价时不当确认。下一天收盘等于最高价并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    high = close + 0.05
+    high[88] = 12.30
+    high[89] = 12.15
+    default = find_triangles(pivots, close, high=high)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(pivots, close, high=high, require_breakout_close_equals_high=True)
+    assert waited and waited[0]["entry"] == 89
+    still_below = high.copy()
+    still_below[89] = 12.25
+    skipped = find_triangles(pivots, close, high=still_below, require_breakout_close_equals_high=True)
+    assert all(item.get("entry") is None for item in skipped)
+
+
 def test_short_upper_shadow_waits_for_a_day_whose_upper_shadow_exceeds_the_lower():
     """确认日上影线不大于下影线时不当确认。相等也不算。下一天上影线更长并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
