@@ -557,6 +557,45 @@ def test_lower_half_close_waits_for_a_day_in_the_upper_half():
     assert all(item.get("entry") is None for item in skipped)
 
 
+def test_short_lower_shadow_waits_for_a_day_whose_lower_shadow_exceeds_the_upper():
+    """确认日下影线不大于上影线时不当确认。相等也不算。下一天上影线更短并且仍在上沿之上，确认日改到这一天。"""
+    pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
+    close = np.full(100, 11.5)
+    close[88] = 12.15
+    close[89] = 12.15
+    opened = close.copy()
+    high = close + 0.05
+    low = close - 0.05
+    opened[88] = 12.10
+    high[88] = 12.40
+    low[88] = 12.05
+    opened[89] = 12.10
+    high[89] = 12.20
+    low[89] = 11.90
+    default = find_triangles(pivots, close, open_=opened, high=high, low=low)
+    assert default and default[0]["entry"] == 88
+    waited = find_triangles(
+        pivots, close, open_=opened, high=high, low=low, require_breakout_lower_shadow_above_upper=True,
+    )
+    assert waited and waited[0]["entry"] == 89
+    equal_high = high.copy()
+    equal_low = low.copy()
+    equal_high[89] = 12.25
+    equal_low[89] = 12.00
+    skipped = find_triangles(
+        pivots, close, open_=opened, high=equal_high, low=equal_low, require_breakout_lower_shadow_above_upper=True,
+    )
+    assert all(item.get("entry") is None for item in skipped)
+    short_high = high.copy()
+    short_low = low.copy()
+    short_high[89] = 12.35
+    short_low[89] = 12.05
+    still_short = find_triangles(
+        pivots, close, open_=opened, high=short_high, low=short_low, require_breakout_lower_shadow_above_upper=True,
+    )
+    assert all(item.get("entry") is None for item in still_short)
+
+
 def test_short_body_waits_for_a_day_whose_body_reaches_half_the_range():
     """确认日实体不到当天振幅一半时不当确认。恰好一半算通过。振幅为 0 不通过。下一天达到一半并且仍在上沿之上，确认日改到这一天。"""
     pivots = triangle_pivots(("P", 40, 13.0), ("V", 50, 10.0), ("P", 60, 12.6), ("V", 80, 10.9))
