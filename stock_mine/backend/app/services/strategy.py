@@ -186,6 +186,8 @@ class StrategyConfig:
     require_lower_shadow_above_upper: bool = False
     # 回踩确认日上影线必须严格大于下影线。False 表示不比上下影线谁更长。相等不算通过。
     require_upper_shadow_above_lower: bool = False
+    # 回踩确认日收盘必须等于当天最高价。False 表示不要求收在最高价。收盘低于最高价不算通过。
+    require_close_equals_high: bool = False
     # 同一条线上相邻验证点的枢轴至少相差这么多根。None 表示不限间距。
     min_point_gap_bars: int | None = None
     # 买入预警要求突破前该根数之内有足够的独立验证（platform_events 为 confirmed_event_count，
@@ -332,6 +334,8 @@ class StrategyConfig:
             raise ValueError("require_lower_shadow_above_upper must be a bool")
         if not isinstance(self.require_upper_shadow_above_lower, bool):
             raise ValueError("require_upper_shadow_above_lower must be a bool")
+        if not isinstance(self.require_close_equals_high, bool):
+            raise ValueError("require_close_equals_high must be a bool")
         gap = self.min_point_gap_bars
         if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 1):
             raise ValueError("min_point_gap_bars must be a positive integer or None")
@@ -1678,7 +1682,7 @@ PULLBACK_CONDITIONS = (
     "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok", "wider_range_ok",
     "inside_bar_ok", "outside_bar_ok", "higher_high_and_low_ok", "lower_high_and_low_ok",
     "wider_body_ok", "body_1_5x_ok", "close_above_prior_mid_ok", "body_half_range_ok",
-    "lower_shadow_above_upper_ok", "upper_shadow_above_lower_ok",
+    "lower_shadow_above_upper_ok", "upper_shadow_above_lower_ok", "close_equals_high_ok",
 )
 
 
@@ -1753,6 +1757,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "body_half_range_ok": _body_at_least_half_range(df, cfg),
         "lower_shadow_above_upper_ok": _lower_shadow_above_upper(df, cfg),
         "upper_shadow_above_lower_ok": _upper_shadow_above_lower(df, cfg),
+        "close_equals_high_ok": _close_equals_high(df, cfg),
         "volume_ratio": volume / breakout_volume if breakout_volume > 0 else None,
         "normal_volume_ratio": normal_ratio,
         "max_runup_pct": (peak / line_price - 1) * 100 if line_price > 0 else None,
@@ -2123,6 +2128,20 @@ def _upper_shadow_above_lower(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
     if upper < 0 or lower < 0:
         return False
     return bool(upper > lower)
+
+
+def _close_equals_high(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日收盘必须等于当天最高价。规则关闭时直接通过。
+
+    收盘低于最高价不算通过。缺失或收盘高于最高价都不通过。只用确认日当天的收盘和最高价。
+    """
+    if not cfg.require_close_equals_high:
+        return True
+    if df.empty or "close" not in df.columns or "high" not in df.columns:
+        return False
+    close = float(df["close"].iloc[-1])
+    high = float(df["high"].iloc[-1])
+    return bool(np.isfinite(close) and np.isfinite(high) and close == high)
 
 
 def _range_below_prior(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
