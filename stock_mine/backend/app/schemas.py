@@ -35,6 +35,8 @@ class RuleDefaults(BaseModel):
     require_body_above_prior: bool = True
     # 回踩确认日收盘必须严格低于开盘。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
     require_bearish_confirm: bool = True
+    # 回踩确认日收盘必须严格低于前一日收盘。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_lower_close: bool = True
 
 
 def validate_backtest_lookback(value: int) -> int:

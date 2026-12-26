@@ -33,7 +33,7 @@ def fixture():
                          ma_slope_days=3, include_chart=False, max_prebreakout_extension_pct=.20,
                          prebreakout_reject_above_days=None, require_pullback=False,
                          max_pullback_days=None, require_breakout_volume=True,
-                         require_bearish_confirm=False)
+                         require_bearish_confirm=False, require_lower_close=False)
     return bars, line, cfg
 
 

@@ -27,7 +27,10 @@ def bars_and_line(age):
     closes[BREAKOUT_INDEX] = 10.25
     if age:
         closes[BREAKOUT_INDEX + 1:] = 10.1
-        closes[-1] = 10.3
+        # 确认日收盘要低于前一日，又要让短期均线仍算走强。突破次日的前一日是突破日收盘 10.25。
+        if age >= 2:
+            closes[-2] = 10.20
+        closes[-1] = 10.15
     bars = pd.DataFrame({
         "trade_date": pd.bdate_range("2025-01-01", periods=len(closes)),
         "open": closes - .02, "high": closes + .05, "low": closes - .05,
@@ -36,7 +39,7 @@ def bars_and_line(age):
     bars.loc[BREAKOUT_INDEX, "volume"] = 3000
     if age:
         bars.loc[len(bars) - 1, "low"] = 10.02
-        # 默认要求确认日实体大于前一日，并且收盘低于开盘。夹具其余各根实体都是 0.02，确认日做成阴线，实体加大到 0.04。
+        # 默认要求确认日实体大于前一日、收盘低于开盘，并且收盘低于前一日。
         bars.loc[len(bars) - 1, "open"] = float(closes[-1]) + 0.04
         bars.loc[len(bars) - 1, "high"] = float(closes[-1]) + 0.06
     bars.loc[[20, 60, 100], "high"] = 10

@@ -19,6 +19,7 @@ def config(**changes):
         require_body_above_prior=False,
         # 夹具确认日收盘高于开盘。阴线门槛另有用例。
         require_bearish_confirm=False,
+        require_lower_close=False,
     ), **changes)
 
 

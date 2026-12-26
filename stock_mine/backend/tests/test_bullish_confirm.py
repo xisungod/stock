@@ -23,6 +23,7 @@ def _config(**changes) -> StrategyConfig:
         max_pullback_days=10, min_pullback_days=1,
         pullback_max_normal_volume_ratio=1.0, max_post_breakout_runup_pct=0.10,
         require_bearish_confirm=False,
+        require_lower_close=False,
     ), **changes)
 
 
