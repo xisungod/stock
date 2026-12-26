@@ -427,6 +427,15 @@ def _open_above_prior_low(open_: np.ndarray, low: np.ndarray, index: int) -> boo
     return bool(np.isfinite(today) and np.isfinite(prior) and today > prior)
 
 
+def _open_below_prior_low(open_: np.ndarray, low: np.ndarray, index: int) -> bool:
+    """开盘严格低于前一根最低价。相等、缺失或没有前一根都不通过。"""
+    if index < 1:
+        return False
+    today = float(open_[index])
+    prior = float(low[index - 1])
+    return bool(np.isfinite(today) and np.isfinite(prior) and today < prior)
+
+
 def _high_above_prior_open(high: np.ndarray, open_: np.ndarray, index: int) -> bool:
     """最高价高于前一根开盘。相等、缺失或没有前一根都不通过。"""
     if index < 1:
@@ -654,6 +663,7 @@ def find_triangles(
     require_breakout_low_above_prior_open: bool = False,
     require_breakout_high_above_prior_open: bool = False,
     require_breakout_open_above_prior_low: bool = False,
+    require_breakout_open_below_prior_low: bool = False,
     require_breakout_close_above_prior_low: bool = False,
     require_breakout_close_below_prior_low: bool = False,
     require_breakout_high_above_prior_low: bool = False,
@@ -826,6 +836,12 @@ def find_triangles(
         open_ is None or low is None or len(open_) != len(close) or len(low) != len(close)
     ):
         raise ValueError("要求确认日开盘高于前一日最低价时必须提供与收盘等长的开盘价和最低价")
+    if not isinstance(require_breakout_open_below_prior_low, bool):
+        raise ValueError("确认日开盘低于前一日最低价必须是布尔值")
+    if require_breakout_open_below_prior_low and (
+        open_ is None or low is None or len(open_) != len(close) or len(low) != len(close)
+    ):
+        raise ValueError("要求确认日开盘低于前一日最低价时必须提供与收盘等长的开盘价和最低价")
     if not isinstance(require_breakout_close_above_prior_low, bool):
         raise ValueError("确认日收盘高于前一日最低价必须是布尔值")
     if require_breakout_close_above_prior_low and (low is None or len(low) != len(close)):
@@ -1178,6 +1194,9 @@ def find_triangles(
                 # 默认不和前一日最低价比开盘。打开后，开盘不高于前一日最低价的当天不算确认，继续等。
                 if require_breakout_open_above_prior_low and not _open_above_prior_low(open_, low, t):
                     continue
+                # 默认不要求开盘低于前一日最低价。打开后，开盘不低于前一日最低价的当天不算确认，继续等。相等也不算通过。
+                if require_breakout_open_below_prior_low and not _open_below_prior_low(open_, low, t):
+                    continue
                 # 默认不和前一日最低价比收盘。打开后，收盘不高于前一日最低价的当天不算确认，继续等。
                 if require_breakout_close_above_prior_low and not _close_above_prior_low(close, low, t):
                     continue
@@ -1408,6 +1427,7 @@ def triangle_up_breakouts(
     require_breakout_low_above_prior_open: bool = False,
     require_breakout_high_above_prior_open: bool = False,
     require_breakout_open_above_prior_low: bool = False,
+    require_breakout_open_below_prior_low: bool = False,
     require_breakout_close_above_prior_low: bool = False,
     require_breakout_close_below_prior_low: bool = False,
     require_breakout_high_above_prior_low: bool = False,
@@ -1475,6 +1495,7 @@ def triangle_up_breakouts(
     `require_breakout_low_above_prior_open` 默认关闭。打开后，确认日最低价必须高于前一日开盘。相等也不算通过。不高于的当天继续等。只用确认日最低价和前一日开盘。这不是开盘高于前一日开盘，也不是最低价高于前一日收盘。
     `require_breakout_high_above_prior_open` 默认关闭。打开后，确认日最高价必须高于前一日开盘。相等也不算通过。不高于的当天继续等。只用确认日最高价和前一日开盘。这不是最高价高于前一日最高价，也不是最低价高于前一日开盘。
     `require_breakout_open_above_prior_low` 默认关闭。打开后，确认日开盘必须高于前一日最低价。相等也不算通过。不高于的当天继续等。只用确认日开盘和前一日最低价。这不是开盘高于前一日开盘，也不是开盘高于前一日收盘。
+    `require_breakout_open_below_prior_low` 默认关闭。打开后，确认日开盘必须严格低于前一日最低价。相等也不算通过。不低于的当天继续等。只用确认日开盘和前一日最低价。这是开盘高于前一日最低价的反向，不是开盘低于前一日收盘，也不是开盘低于前一日开盘，也不是收盘低于前一日最低价，也不是阴线确认。
     `require_breakout_close_above_prior_low` 默认关闭。打开后，确认日收盘必须高于前一日最低价。相等也不算通过。不高于的当天继续等。只用确认日收盘和前一日最低价。这不是收盘高于前一日收盘，也不是开盘高于前一日最低价。
     `require_breakout_close_below_prior_low` 默认关闭。打开后，确认日收盘必须严格低于前一日最低价。相等也不算通过。不低于的当天继续等。只用确认日收盘和前一日最低价。这是收盘高于前一日最低价的反向，不是阴线确认，也不是收盘低于前一日收盘或前一日开盘。
     `require_breakout_high_above_prior_low` 默认关闭。打开后，确认日最高价必须高于前一日最低价。相等也不算通过。不高于的当天继续等。只用确认日最高价和前一日最低价。这不是最高价高于前一日最高价，也不是收盘高于前一日最低价。
@@ -1526,6 +1547,7 @@ def triangle_up_breakouts(
         or require_breakout_low_above_prior_open
         or require_breakout_high_above_prior_open
         or require_breakout_open_above_prior_low
+        or require_breakout_open_below_prior_low
         or require_breakout_open_above_prior_high
         or require_breakout_body_above_prior
         or require_breakout_body_below_prior
@@ -1578,6 +1600,7 @@ def triangle_up_breakouts(
         require_breakout_low_above_prior_open=require_breakout_low_above_prior_open,
         require_breakout_high_above_prior_open=require_breakout_high_above_prior_open,
         require_breakout_open_above_prior_low=require_breakout_open_above_prior_low,
+        require_breakout_open_below_prior_low=require_breakout_open_below_prior_low,
         require_breakout_close_above_prior_low=require_breakout_close_above_prior_low,
         require_breakout_close_below_prior_low=require_breakout_close_below_prior_low,
         require_breakout_high_above_prior_low=require_breakout_high_above_prior_low,
