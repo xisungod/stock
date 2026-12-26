@@ -188,6 +188,8 @@ class StrategyConfig:
     require_body_at_least_1_5x_prior: bool = False
     # 回踩确认日收盘必须严格高于前一日最高价与最低价的中点。False 表示不比这个中点。相等不算通过。
     require_close_above_prior_mid: bool = False
+    # 回踩确认日收盘必须严格低于前一日最高价与最低价的中点。新精准线扫描默认打开。相等不算通过。
+    require_close_below_prior_mid: bool = True
     # 回踩确认日实体至少达到当天振幅的一半。False 表示不比实体和当天振幅。恰好一半算通过。当天振幅为 0 时不通过。
     require_body_at_least_half_range: bool = False
     # 回踩确认日下影线必须严格大于上影线。False 表示不比上下影线。相等不算通过。
@@ -346,6 +348,8 @@ class StrategyConfig:
             raise ValueError("require_body_at_least_1_5x_prior must be a bool")
         if not isinstance(self.require_close_above_prior_mid, bool):
             raise ValueError("require_close_above_prior_mid must be a bool")
+        if not isinstance(self.require_close_below_prior_mid, bool):
+            raise ValueError("require_close_below_prior_mid must be a bool")
         if not isinstance(self.require_body_at_least_half_range, bool):
             raise ValueError("require_body_at_least_half_range must be a bool")
         if not isinstance(self.require_lower_shadow_above_upper, bool):
@@ -562,6 +566,11 @@ def build_strategy_config(params: dict[str, Any]) -> StrategyConfig:
         require_close_below_prior_open=(
             False if mode == "combined" or "require_close_below_prior_open" not in params
             else bool(params["require_close_below_prior_open"])
+        ),
+        # 旧批次没有这个字段时仍关闭。联合筛选不改，只有精准线扫描用新默认。
+        require_close_below_prior_mid=(
+            False if mode == "combined" or "require_close_below_prior_mid" not in params
+            else bool(params["require_close_below_prior_mid"])
         ),
         **{name: params[name] for name in ("include_chart", "confirmed_event_count", "min_line_strength")
            if name in params},
@@ -1717,7 +1726,7 @@ PULLBACK_CONDITIONS = (
     "close_above_prior_low_ok", "close_below_prior_low_ok", "high_above_prior_low_ok", "high_above_prior_close_ok",
     "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok", "wider_range_ok",
     "inside_bar_ok", "outside_bar_ok", "higher_high_and_low_ok", "lower_high_and_low_ok",
-    "wider_body_ok", "body_1_5x_ok", "close_above_prior_mid_ok", "body_half_range_ok",
+    "wider_body_ok", "body_1_5x_ok", "close_above_prior_mid_ok", "close_below_prior_mid_ok", "body_half_range_ok",
     "lower_shadow_above_upper_ok", "upper_shadow_above_lower_ok", "close_equals_high_ok",
     "close_equals_low_ok", "bearish_ok",
 )
@@ -1795,6 +1804,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "wider_body_ok": _body_above_prior(df, cfg),
         "body_1_5x_ok": _body_at_least_1_5x_prior(df, cfg),
         "close_above_prior_mid_ok": _close_above_prior_mid(df, cfg),
+        "close_below_prior_mid_ok": _close_below_prior_mid(df, cfg),
         "body_half_range_ok": _body_at_least_half_range(df, cfg),
         "lower_shadow_above_upper_ok": _lower_shadow_above_upper(df, cfg),
         "upper_shadow_above_lower_ok": _upper_shadow_above_lower(df, cfg),
@@ -2102,6 +2112,24 @@ def _close_above_prior_mid(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
     if not (np.isfinite(close) and np.isfinite(prior_high) and np.isfinite(prior_low)):
         return False
     return bool(close > (prior_high + prior_low) / 2)
+
+
+def _close_below_prior_mid(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日收盘必须严格低于前一日最高价与最低价的中点。规则关闭时直接通过。
+
+    中点是 (前一日最高价 + 前一日最低价) / 2。相等、缺失或不够历史都不通过。
+    只用确认日收盘和前一日最高价、最低价。
+    """
+    if not cfg.require_close_below_prior_mid:
+        return True
+    if len(df) < 2 or "close" not in df.columns or "high" not in df.columns or "low" not in df.columns:
+        return False
+    close = float(df["close"].iloc[-1])
+    prior_high = float(df["high"].iloc[-2])
+    prior_low = float(df["low"].iloc[-2])
+    if not (np.isfinite(close) and np.isfinite(prior_high) and np.isfinite(prior_low)):
+        return False
+    return bool(close < (prior_high + prior_low) / 2)
 
 
 def _body_at_least_half_range(df: pd.DataFrame, cfg: StrategyConfig) -> bool:

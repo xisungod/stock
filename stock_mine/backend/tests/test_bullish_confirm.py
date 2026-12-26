@@ -25,6 +25,7 @@ def _config(**changes) -> StrategyConfig:
         require_bearish_confirm=False,
         require_lower_close=False,
         require_close_below_prior_open=False,
+        require_close_below_prior_mid=False,
     ), **changes)
 
 

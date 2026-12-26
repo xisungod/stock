@@ -39,6 +39,8 @@ class RuleDefaults(BaseModel):
     require_lower_close: bool = True
     # 回踩确认日收盘必须严格低于前一日开盘。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
     require_close_below_prior_open: bool = True
+    # 回踩确认日收盘必须严格低于前一日最高价与最低价的中点。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_close_below_prior_mid: bool = True
 
 
 def validate_backtest_lookback(value: int) -> int:
