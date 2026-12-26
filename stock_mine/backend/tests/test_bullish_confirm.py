@@ -24,6 +24,7 @@ def _config(**changes) -> StrategyConfig:
         pullback_max_normal_volume_ratio=1.0, max_post_breakout_runup_pct=0.10,
         require_bearish_confirm=False,
         require_lower_close=False,
+        require_close_below_prior_open=False,
     ), **changes)
 
 
