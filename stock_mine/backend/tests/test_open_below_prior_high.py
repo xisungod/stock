@@ -1,4 +1,4 @@
-"""回踩确认日开盘必须严格低于前一日最高价。相等不算通过。默认不要求。"""
+"""回踩确认日开盘必须严格低于前一日最高价。相等不算通过。新精准线扫描默认打开。"""
 import pandas as pd
 from dataclasses import replace
 
@@ -42,7 +42,7 @@ def test_confirm_open_must_be_below_prior_high():
     assert _pullback_conditions(equal, 10.0, equal_breakout, strict)["open_below_prior_high_ok"] is False
     assert _pullback_conditions(above, 10.0, above_breakout, strict)["open_below_prior_high_ok"] is False
     default = StrategyConfig()
-    assert default.require_open_below_prior_high is False
+    assert default.require_open_below_prior_high is True
     assert default.require_open_above_prior_high is False
     assert default.require_open_below_prior_low is False
     assert default.require_open_below_prior_open is False
@@ -55,8 +55,11 @@ def test_confirm_open_must_be_below_prior_high():
     assert default.require_close_below_prior_low is False
     precision = production_strategy_config(strategy_mode="precision_pullback")
     assert precision.require_close_below_prior_mid is True
-    assert precision.require_open_below_prior_high is False
+    assert precision.require_open_below_prior_high is True
     assert precision.require_open_below_prior_low is False
     assert production_strategy_config().require_close_below_prior_mid is False
+    assert production_strategy_config().require_open_below_prior_high is False
+    from app.services.strategy import build_strategy_config
+    assert build_strategy_config({"strategy_mode": "precision_pullback"}).require_open_below_prior_high is False
     off = _config(require_open_below_prior_high=False)
     assert _pullback_conditions(above, 10.0, above_breakout, off)["open_below_prior_high_ok"] is True

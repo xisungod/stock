@@ -26,6 +26,7 @@ def _config(**changes) -> StrategyConfig:
         require_lower_close=False,
         require_close_below_prior_open=False,
         require_close_below_prior_mid=False,
+        require_open_below_prior_high=False,
     ), **changes)
 
 

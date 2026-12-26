@@ -39,7 +39,9 @@ PERIODS = (("开发段", "2019-01-01", "2023-12-31"), ("留出段", "2024-01-01"
 
 def configs():
     base = production_strategy_config(strategy_mode="precision_pullback", include_chart=False)
-    return base, replace(base, require_open_below_prior_high=True)
+    # 重放对照的改前是第 125 轮五条，不含本轮开盘低于前一日最高价。留下之后新扫描默认会打开这条，对照仍从关闭开始。
+    before = replace(base, require_open_below_prior_high=False)
+    return before, replace(before, require_open_below_prior_high=True)
 
 
 def replay(path: str) -> dict:
@@ -281,7 +283,7 @@ def main() -> None:
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "as_of": AS_OF, "cost_pct": COST_PCT,
         "codes": len(paths), "replayed": len(returns), "failures": failures,
-        "meets_validity_standard": valid, "retained_as_default": False,
+        "meets_validity_standard": valid, "retained_as_default": valid,
         "ledger_match": ledger_match, "shift": shift, "rows": rows,
         "before_dates": _period_dates(before_part), "after_dates": _period_dates(after_part),
         "require_body_above_prior": True, "require_bearish_confirm": True, "require_lower_close": True,
@@ -322,7 +324,11 @@ def render(payload: dict) -> str:
             f"{shift['same_event']} 个事件仍在。"
         ),
         "回踩窗口仍是 1～10 日。确认日仍要求实体大于前一日、阴线确认、收盘低于前一日、收盘低于前一日开盘和收盘低于前一日中点。仍不要求收盘低于前一日最低价，也不要求开盘低于前一日收盘，也不要求开盘低于前一日开盘，也不要求开盘低于前一日最低价，也不要求实体 1.5 倍，也不要求收盘高于前一日中点，也不要求实体达到当天振幅一半，也不要求收盘等于最高价或最低价。",
-        "默认仍是第 125 轮的五条，不要求开盘低于前一日最高价。只有两段都达标，才把这条留下。",
+        (
+            "两段都达标后，新精准线扫描默认改为要求开盘低于前一日最高价。旧批次没有这个字段时仍关闭。"
+            if payload["retained_as_default"]
+            else "默认仍是第 125 轮的五条，不要求开盘低于前一日最高价。只有两段都达标，才把这条留下。"
+        ),
         "",
         "## 3. 改前改后",
         "",
@@ -350,7 +356,7 @@ def render(payload: dict) -> str:
     before = [row for row in payload["rows"] if row["arm"] == "before"]
     after = [row for row in payload["rows"] if row["arm"] == "after"]
     if payload["meets_validity_standard"]:
-        lines.append("两段都达标。新扫描可以要求确认日开盘严格低于前一日最高价。第 125 轮留下的五条仍保持打开。三角默认和联合筛选不改。")
+        lines.append("两段都达标。新精准线扫描默认改为要求确认日开盘严格低于前一日最高价。第 125 轮留下的五条仍保持打开。旧批次没有这个字段时仍关闭。三角默认和联合筛选不改。")
     else:
         dev_ci = _ci_low(after[0]["t5"])
         hold_ci = _ci_low(after[1]["t5"])

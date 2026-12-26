@@ -174,8 +174,8 @@ class StrategyConfig:
     require_high_above_prior_close: bool = False
     # 回踩确认日开盘必须高于前一日最高价。False 表示不和前一日最高价比开盘。相等不算通过。
     require_open_above_prior_high: bool = False
-    # 回踩确认日开盘必须严格低于前一日最高价。False 表示不要求开盘低于前一日最高价。相等不算通过。
-    require_open_below_prior_high: bool = False
+    # 回踩确认日开盘必须严格低于前一日最高价。新精准线扫描默认打开。相等不算通过。
+    require_open_below_prior_high: bool = True
     # 回踩确认日最低价必须高于前一日最低价。False 表示不比前后两日最低价谁更高。相等不算通过。
     require_low_above_prior_low: bool = False
     # 回踩确认日振幅必须小于前一日振幅。False 表示不比前后两日振幅。相等不算通过。
@@ -587,6 +587,11 @@ def build_strategy_config(params: dict[str, Any]) -> StrategyConfig:
         require_close_below_prior_mid=(
             False if mode == "combined" or "require_close_below_prior_mid" not in params
             else bool(params["require_close_below_prior_mid"])
+        ),
+        # 旧批次没有这个字段时仍关闭。联合筛选不改，只有精准线扫描用新默认。
+        require_open_below_prior_high=(
+            False if mode == "combined" or "require_open_below_prior_high" not in params
+            else bool(params["require_open_below_prior_high"])
         ),
         **{name: params[name] for name in ("include_chart", "confirmed_event_count", "min_line_strength")
            if name in params},
