@@ -336,11 +336,11 @@ def render(payload: dict) -> str:
             (
                 f"开发段超额从 {before[0]['t5']['mean_excess']}% 变成 {dev_mean}%，"
                 f"点估计{'大于' if dev_mean > 0 else '小于'} 0，"
-                f"95% 下限 {_ci_bound(after[0]['t5'], 0)}"
+                f"95% 下限 {_ci_bound(after[0]['t5'], 0)} "
                 f"{'大于' if dev_ci and dev_ci[0] > 0 else '小于'} 0。"
                 f"留出段从 {before[1]['t5']['mean_excess']}% 变成 {hold_mean}%，"
                 f"点估计{'大于' if hold_mean > 0 else '小于'} 0，"
-                f"95% 下限 {_ci_bound(after[1]['t5'], 0)}"
+                f"95% 下限 {_ci_bound(after[1]['t5'], 0)} "
                 f"{'大于' if hold_ci and hold_ci[0] > 0 else '小于'} 0。"
                 f"改后开发段 {after[0]['t5']['n']} 笔、{after_dates['开发段']} 个日期，"
                 f"留出段 {after[1]['t5']['n']} 笔、{after_dates['留出段']} 个日期。"
