@@ -292,6 +292,18 @@ def _close_above_prior_mid(high: np.ndarray, low: np.ndarray, close: np.ndarray,
     return bool(today > (prior_high + prior_low) / 2)
 
 
+def _close_below_prior_mid(high: np.ndarray, low: np.ndarray, close: np.ndarray, index: int) -> bool:
+    """当天收盘必须严格低于前一日最高价与最低价的中点。相等、缺失或没有前一根都不通过。"""
+    if index < 1:
+        return False
+    today = float(close[index])
+    prior_high = float(high[index - 1])
+    prior_low = float(low[index - 1])
+    if not (np.isfinite(today) and np.isfinite(prior_high) and np.isfinite(prior_low)):
+        return False
+    return bool(today < (prior_high + prior_low) / 2)
+
+
 def _body_at_least_half_range(open_: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.ndarray, index: int) -> bool:
     """当天实体至少达到当天振幅的一半。恰好一半算通过。振幅为 0、为负或价格缺失都不通过。"""
     opened = float(open_[index])
@@ -637,6 +649,7 @@ def find_triangles(
     require_breakout_body_above_prior: bool = False,
     require_breakout_body_below_prior: bool = False,
     require_breakout_close_above_prior_mid: bool = False,
+    require_breakout_close_below_prior_mid: bool = False,
     require_breakout_body_at_least_half_range: bool = False,
     require_breakout_lower_shadow_above_upper: bool = False,
     require_breakout_upper_shadow_above_lower: bool = False,
@@ -863,6 +876,12 @@ def find_triangles(
         high is None or low is None or len(high) != len(close) or len(low) != len(close)
     ):
         raise ValueError("要求确认日收盘高于前一日中点时必须提供与收盘等长的最高价和最低价")
+    if not isinstance(require_breakout_close_below_prior_mid, bool):
+        raise ValueError("确认日收盘低于前一日中点必须是布尔值")
+    if require_breakout_close_below_prior_mid and (
+        high is None or low is None or len(high) != len(close) or len(low) != len(close)
+    ):
+        raise ValueError("要求确认日收盘低于前一日中点时必须提供与收盘等长的最高价和最低价")
     if not isinstance(require_breakout_body_at_least_half_range, bool):
         raise ValueError("确认日实体至少达到当天振幅一半必须是布尔值")
     if require_breakout_body_at_least_half_range and (
@@ -1170,6 +1189,9 @@ def find_triangles(
                 # 默认不比前一日高低点中点。打开后，收盘不高于该中点的当天不算确认，继续等。相等不算通过。
                 if require_breakout_close_above_prior_mid and not _close_above_prior_mid(high, low, close, t):
                     continue
+                # 默认不要求收盘低于前一日中点。打开后，收盘不低于该中点的当天不算确认，继续等。相等也不算通过。
+                if require_breakout_close_below_prior_mid and not _close_below_prior_mid(high, low, close, t):
+                    continue
                 # 默认不比当天实体和振幅。打开后，实体不到当天振幅一半的当天不算确认，继续等。恰好一半算通过。振幅为 0 不通过。
                 if require_breakout_body_at_least_half_range and not _body_at_least_half_range(open_, high, low, close, t):
                     continue
@@ -1365,6 +1387,7 @@ def triangle_up_breakouts(
     require_breakout_body_above_prior: bool = False,
     require_breakout_body_below_prior: bool = False,
     require_breakout_close_above_prior_mid: bool = False,
+    require_breakout_close_below_prior_mid: bool = False,
     require_breakout_body_at_least_half_range: bool = False,
     require_breakout_lower_shadow_above_upper: bool = False,
     require_breakout_upper_shadow_above_lower: bool = False,
@@ -1429,6 +1452,7 @@ def triangle_up_breakouts(
     `require_breakout_body_above_prior` 默认关闭。打开后，确认日实体必须严格大于前一日实体。实体是收盘与开盘之差的绝对值，不含上下影线。阴线同样按绝对值计算。相等也不算通过。不满足的当天继续等。只用确认日和前一日的开盘、收盘。这不是振幅大于前一日，也不是阳线确认。
     `require_breakout_body_below_prior` 默认关闭。打开后，确认日实体必须严格小于前一日实体。实体是收盘与开盘之差的绝对值，不含上下影线。阴线同样按绝对值计算。相等也不算通过。不满足的当天继续等。只用确认日和前一日的开盘、收盘。这不是振幅小于前一日，也不是成交量低于前一日，也不是阳线确认，也不是实体大于前一日。
     `require_breakout_close_above_prior_mid` 默认关闭。打开后，确认日收盘必须严格高于前一日最高价与最低价的中点。相等也不算通过。不满足的当天继续等。只用确认日收盘和前一日最高价、最低价。这不是收盘高于前一日收盘，也不是收盘高于前一日最高价，也不是收盘位于当天振幅上半部。
+    `require_breakout_close_below_prior_mid` 默认关闭。打开后，确认日收盘必须严格低于前一日最高价与最低价的中点。相等也不算通过。不低于的当天继续等。只用确认日收盘和前一日最高价、最低价。这是收盘高于前一日中点的反向，不是阴线确认，也不是收盘低于前一日收盘、前一日开盘或前一日最低价。
     `require_breakout_body_at_least_half_range` 默认关闭。打开后，确认日实体至少达到当天振幅的一半。实体是收盘与开盘之差的绝对值，振幅是最高价减最低价。恰好一半算通过。当天振幅为 0 时不通过。不满足的当天继续等。只用确认日当天的开高低收。这不是收盘位于当天振幅上半部，也不是上影线不超过实体，也不是阳线确认，也不是实体大于前一日。
     `require_breakout_lower_shadow_above_upper` 默认关闭。打开后，确认日下影线必须严格大于上影线。上影线是最高价减去开盘和收盘里较高的那个，下影线是开盘和收盘里较低的那个减去最低价。相等也不算通过。不满足的当天继续等。只用确认日当天的开高低收。这不是上影线不超过实体，也不是下影线至少等于实体，也不是收盘位于当天振幅上半部，也不是阳线确认。
     `require_breakout_upper_shadow_above_lower` 默认关闭。打开后，确认日上影线必须严格大于下影线。上影线是最高价减去开盘和收盘里较高的那个，下影线是开盘和收盘里较低的那个减去最低价。相等也不算通过。不满足的当天继续等。只用确认日当天的开高低收。这不是上影线不超过实体，也不是下影线至少等于实体，也不是阳线确认，也不是下影线大于上影线。
@@ -1527,6 +1551,7 @@ def triangle_up_breakouts(
         require_breakout_body_above_prior=require_breakout_body_above_prior,
         require_breakout_body_below_prior=require_breakout_body_below_prior,
         require_breakout_close_above_prior_mid=require_breakout_close_above_prior_mid,
+        require_breakout_close_below_prior_mid=require_breakout_close_below_prior_mid,
         require_breakout_body_at_least_half_range=require_breakout_body_at_least_half_range,
         require_breakout_lower_shadow_above_upper=require_breakout_lower_shadow_above_upper,
         require_breakout_upper_shadow_above_lower=require_breakout_upper_shadow_above_lower,
