@@ -1,0 +1,306 @@
+"""主线 A：突破确认日实体至少达到当天振幅的一半。引擎整段重放。
+
+现行突破不比当天实体和振幅。
+本轮确认日实体至少达到当天振幅的一半。实体是收盘与开盘之差的绝对值，振幅是最高价减最低价。
+恰好一半算通过。当天振幅为 0 时不通过。不满足的当天不算确认，引擎继续等后面满足的一天。
+只用确认日当天的开高低收。越过上沿仍是 0.5%。
+这是第 107 轮精准线「实体至少达到当天振幅一半」的三角对照。
+这不是第 52 轮收盘位于当天振幅上半部，也不是第 54 轮上影线不超过实体，也不是阳线确认，也不是第 102 轮实体大于前一日。
+
+改前是同一冻结行情上的现行默认。两段 T+5 超额均值 > 0 且 95% 下限 > 0，
+才把这条留下。重新冻结造成的小数差异不当成达标。
+"""
+from __future__ import annotations
+
+import inspect
+import json
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import pandas as pd
+
+from app.services.chart_patterns import triangle_up_breakouts
+from validate_logic_fixes import HORIZONS, forward_returns
+from validate_triangle_scan import CACHE, ci_text, load_bars, metrics, passes
+
+BASELINE = ROOT / "reports/triangle_scan_20261127"
+OUT = ROOT / "reports/triangle_body_half_range_20261127"
+PERIODS = (("开发段", "2019-01-01", "2023-12-31"), ("留出段", "2024-01-01", "2026-10-21"))
+
+
+def replay(path: str) -> dict:
+    code = Path(path).stem
+    try:
+        bars = load_bars(Path(path))
+        if len(bars) < 200 or str(bars["trade_date"].iloc[-1]) < "2019-01-01":
+            return {"code": code, "signals": [], "returns": {}, "error": "history too short"}
+        dates = bars["trade_date"].tolist()
+        signals = []
+        arms = (
+            ({}, "before"),
+            ({"require_breakout_body_at_least_half_range": True}, "after"),
+        )
+        for kwargs, arm in arms:
+            for event in triangle_up_breakouts(bars, **kwargs):
+                index = int(event["signal_index"])
+                day = dates[index]
+                if day < "2019-01-01" or day > "2026-10-21":
+                    continue
+                signals.append({
+                    "arm": arm, "stock_code": code, "signal_date": day, "signal_index": index,
+                    "event_id": event["event_id"],
+                    **{f"ret_{horizon}": value for horizon, value in forward_returns(bars, index).items()},
+                })
+        returns = {}
+        start = int((bars["trade_date"] >= "2019-01-01").to_numpy().argmax())
+        for index in range(start, len(bars) - 1):
+            if dates[index] > "2026-10-21":
+                break
+            values = forward_returns(bars, index)
+            returns[dates[index]] = [values[horizon] for horizon in HORIZONS]
+        return {"code": code, "signals": signals, "returns": returns, "error": None}
+    except Exception as exc:
+        return {"code": code, "signals": [], "returns": {}, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _pattern_key(event_id: str) -> str:
+    parts = str(event_id).split(":")
+    return parts[1] if len(parts) >= 3 else str(event_id)
+
+
+def main() -> None:
+    if (OUT / "signals.csv").exists():
+        raise SystemExit(f"{OUT / 'signals.csv'} 已存在，不覆盖。")
+    signature = inspect.signature(triangle_up_breakouts)
+    if signature.parameters["require_breakout_body_at_least_half_range"].default is not False:
+        raise SystemExit("确认日实体至少达到当天振幅一半已经是默认，先停下来。")
+    if signature.parameters["require_breakout_close_above_prior_mid"].default is not False:
+        raise SystemExit("不能同时要求收盘高于前一日中点。")
+    if signature.parameters["require_breakout_body_below_prior"].default is not False:
+        raise SystemExit("不能同时要求实体小于前一日。")
+    if signature.parameters["require_breakout_body_above_prior"].default is not False:
+        raise SystemExit("不能同时要求实体大于前一日。")
+    if signature.parameters["require_breakout_lower_high_and_lower_low"].default is not False:
+        raise SystemExit("不能同时要求同时降低最高价和最低价。")
+    if signature.parameters["require_breakout_higher_high_and_higher_low"].default is not False:
+        raise SystemExit("不能同时要求同时抬高最高价和最低价。")
+    if signature.parameters["require_breakout_outside_bar"].default is not False:
+        raise SystemExit("不能同时要求外包线。")
+    if signature.parameters["require_breakout_inside_bar"].default is not False:
+        raise SystemExit("不能同时要求内包线。")
+    if signature.parameters["require_breakout_range_above_prior"].default is not False:
+        raise SystemExit("不能同时要求振幅大于前一日。")
+    if signature.parameters["require_breakout_range_below_prior"].default is not False:
+        raise SystemExit("不能同时要求振幅小于前一日。")
+    if signature.parameters["require_breakout_low_above_prior_low"].default is not False:
+        raise SystemExit("不能同时要求最低价高于前一日最低价。")
+    if signature.parameters["require_breakout_open_above_prior_high"].default is not False:
+        raise SystemExit("不能同时要求开盘高于前一日最高价。")
+    if signature.parameters["require_breakout_volume_below_prior"].default is not False:
+        raise SystemExit("不能同时要求成交量低于前一日。")
+    if signature.parameters["require_breakout_close_upper_half"].default is not False:
+        raise SystemExit("不能同时要求收盘位于振幅上半部。")
+    if signature.parameters["require_breakout_high_above_prior_high"].default is not False:
+        raise SystemExit("不能同时要求最高价高于前一日最高价。")
+    if signature.parameters["require_higher_breakout_close"].default is not False:
+        raise SystemExit("不能同时要求收盘高于前一日收盘。")
+    if signature.parameters["require_breakout_low_hold"].default is not False:
+        raise SystemExit("不能同时要求最低价不得低于前一日。")
+    if signature.parameters["require_breakout_low_above_prior_open"].default is not False:
+        raise SystemExit("不能同时要求最低价高于前一日开盘。")
+    if signature.parameters["require_breakout_open_above_prior_open"].default is not False:
+        raise SystemExit("不能同时要求开盘高于前一日开盘。")
+    if signature.parameters["require_breakout_close_above_prior_open"].default is not False:
+        raise SystemExit("不能同时要求收盘高于前一日开盘。")
+    if signature.parameters["require_breakout_low_above_prior_close"].default is not False:
+        raise SystemExit("不能同时要求最低价高于前一日收盘。")
+    if signature.parameters["require_breakout_open_above_prior_close"].default is not False:
+        raise SystemExit("不能同时要求开盘高于前一日收盘。")
+    if signature.parameters["require_breakout_close_above_prior_high"].default is not False:
+        raise SystemExit("不能同时要求收盘高于前一日最高价。")
+    if signature.parameters["require_breakout_volume_above_prior"].default is not False:
+        raise SystemExit("不能同时要求成交量高于前一日。")
+    if signature.parameters["require_breakout_lower_shadow_covers_body"].default is not False:
+        raise SystemExit("不能同时要求下影线至少等于实体。")
+    if signature.parameters["require_breakout_upper_shadow_within_body"].default is not False:
+        raise SystemExit("不能同时要求上影线不得超过实体。")
+    if signature.parameters["min_anchor_gap_bars"].default is not None:
+        raise SystemExit("不能同时限制锚点间距。")
+    if signature.parameters["require_bullish_breakout"].default is not False:
+        raise SystemExit("不能同时要求确认日收阳。")
+    if signature.parameters["min_up_break_pct"].default is not None:
+        raise SystemExit("不能同时改向上越过幅度。")
+    if signature.parameters["require_breakout_ma_slopes"].default is not False:
+        raise SystemExit("不能同时打开确认日均线抬高。")
+    if signature.parameters["require_breakout_ma_stack"].default is not False:
+        raise SystemExit("不能同时打开确认日均线排列。")
+    for name in (
+        "max_rail_deviation_pct", "max_slope_balance", "min_bars_to_apex",
+        "ascending_flat_pct", "descending_flat_pct", "min_height_pct", "max_height_pct",
+        "max_formation_volume_ratio", "max_formation_half_volume_ratio",
+        "max_close_above_ma_pct", "max_close_range_position", "min_breakout_volume_ratio",
+        "min_breakout_formation_volume_ratio",
+    ):
+        if signature.parameters[name].default is not None:
+            raise SystemExit(f"{name} 默认被改过。")
+    if signature.parameters["max_span_bars"].default != 100 or signature.parameters["edge_slack"].default != 0.01:
+        raise SystemExit("跨度或边界容差默认被改过。")
+    paths = sorted(CACHE.glob("*.json"))
+    if len(paths) < 600:
+        raise SystemExit(f"行情只有 {len(paths)} 只，锁定样本是 600 只。")
+    published = json.loads((BASELINE / "summary.json").read_text(encoding="utf-8"))
+    raw, returns, failures = [], {}, []
+    started = time.monotonic()
+    with ProcessPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(replay, str(path)) for path in paths]
+        for done, future in enumerate(as_completed(futures), 1):
+            item = future.result()
+            if item["error"]:
+                failures.append({"code": item["code"], "error": item["error"]})
+            else:
+                raw.extend(item["signals"])
+                returns[item["code"]] = item["returns"]
+            if done % 100 == 0 or done == len(futures):
+                print(f"replay {done}/{len(futures)} signals={len(raw)} fail={len(failures)}", flush=True)
+    bench = pd.DataFrame(
+        [(day, *values) for series in returns.values() for day, values in series.items()],
+        columns=["signal_date", *(f"bench_{horizon}" for horizon in HORIZONS)],
+    ).groupby("signal_date").mean()
+    signals = pd.DataFrame(raw)
+    if signals.empty:
+        raise SystemExit("没有信号。")
+    signals = signals.join(bench, on="signal_date")
+    for horizon in HORIZONS:
+        signals[f"excess_{horizon}"] = signals[f"ret_{horizon}"] - signals[f"bench_{horizon}"]
+    rows = []
+    ledger_match = True
+    for arm, variant in (
+        ("before", "改前：不比当天实体和振幅"),
+        ("after", "改后：确认日实体至少达到当天振幅的一半"),
+    ):
+        part = signals[signals.arm == arm]
+        for label, start, end in PERIODS:
+            window = part[(part.signal_date >= start) & (part.signal_date <= end)]
+            record = metrics(window)
+            record.update({"label": label, "variant": variant, "arm": arm})
+            rows.append(record)
+    for row in rows:
+        if row["arm"] != "before":
+            continue
+        expected = next(item for item in published["results"] if item["label"] == row["label"])
+        for field in ("n", "mean_net", "win_rate", "mean_excess", "excess_ci95"):
+            if row["t5"][field] != expected["t5"][field]:
+                ledger_match = False
+        if row["signals"] != expected["signals"]:
+            ledger_match = False
+    before = signals[signals.arm == "before"].copy()
+    after = signals[signals.arm == "after"].copy()
+    before_ids = set(zip(before.stock_code, before.event_id))
+    after_ids = set(zip(after.stock_code, after.event_id))
+    before["pattern"] = before.event_id.map(_pattern_key)
+    after["pattern"] = after.event_id.map(_pattern_key)
+    matched = before.merge(after, on=["stock_code", "pattern"], suffixes=("_b", "_a"))
+    shift = {
+        "same_event": len(before_ids & after_ids),
+        "new_event": len(after_ids - before_ids),
+        "dropped_event": len(before_ids - after_ids),
+        "date_shifted": int((matched.signal_date_b != matched.signal_date_a).sum()) if len(matched) else 0,
+    }
+    valid = all(passes(row["t5"]) for row in rows if row["arm"] == "after")
+    payload = {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "meets_validity_standard": valid, "retained_as_default": False,
+        "ledger_match": ledger_match, "require_breakout_body_at_least_half_range": True,
+        "shift": shift, "failures": failures, "rows": rows,
+        "elapsed_min": round((time.monotonic() - started) / 60, 1),
+    }
+    OUT.mkdir(parents=True, exist_ok=True)
+    signals.to_csv(OUT / "signals.csv", index=False, encoding="utf-8-sig")
+    (OUT / "summary.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    (OUT / "report.md").write_text(render(payload), encoding="utf-8")
+    print(f"REPORT {OUT / 'report.md'} valid={valid} ledger={ledger_match} shift={shift}")
+
+
+def render(payload: dict) -> str:
+    shift = payload["shift"]
+    lines = [
+        "# 主线 A：确认日实体至少达到当天振幅的一半",
+        "",
+        f"生成时间：{payload['generated_at']}；耗时 {payload['elapsed_min']} 分钟。",
+        "",
+        "## 1. 本轮主线",
+        "",
+        "主线 A：三角整理。改的是突破确认日实体有没有达到当天振幅的一半。这是第 107 轮精准线那条的三角对照。现行确认日里，开发段 484 笔、338 个日期，留出段 294 笔、199 个日期已经满足，两段日期都超过 10 个，所以没有换规则。",
+        "不重做同时抬高、外包线、内包线、振幅大于前一日、振幅小于前一日、最低价严格高于前一日最低价、开盘高于前一日最高价、最高价高于前一日收盘、最高价高于前一日最低价、收盘高于前一日最低价、开盘高于前一日最低价、最高价高于前一日开盘、最低价高于前一日开盘、开盘高于前一日开盘、收盘高于前一日开盘、最低价高于前一日收盘、开盘高于前一日收盘、最高价高于前一日、收盘高于前一日最高价、成交量低于前一日、成交量高于前一日、下影线、上影线、振幅上半部、最低价不破前一日、收盘高于前一日收盘、阳线确认、越过上沿 1%、锚点间距、每边 3 个触点、形成跨度 20～60 根、确认日不得高于上沿 3.5%、均线排列、均线抬高、高出均线 10%、区间位置、形成期放量、确认日相对前 10 日均量、形成期缩量、高度、上升、下降、对称、到顶点 10 根、高低价偏离和零容差。精准线默认和联合筛选不动。",
+        "",
+        "## 2. 规则改了哪一处",
+        "",
+        "改前：收盘高出上沿 0.5% 的当天就可以确认，不比当天实体和振幅。",
+        "改后：确认日实体至少达到当天振幅的一半。实体 = |收盘 − 开盘|，振幅 = 最高价 − 最低价。恰好一半算通过。",
+        "不满足的当天不算确认，引擎继续等后面实体达到当天振幅一半的一天。当天振幅为 0 时不通过。",
+        "只用确认日当天的开高低收。越过上沿仍是 0.5%。",
+        "这不是第 52 轮收盘位于当天振幅上半部，也不是第 54 轮上影线不超过实体，也不是阳线确认，也不是第 102 轮实体大于前一日。第 101 轮精准线默认仍打开，第 107 轮这条在精准线上没有留下，这一轮没有改精准线，也没有改联合筛选。",
+        (
+            f"同一形态里，{shift['date_shifted']} 笔确认日被换成了另一天；"
+            f"{shift['new_event']} 个事件编号是新的，{shift['dropped_event']} 个旧事件不再出现，"
+            f"{shift['same_event']} 个事件编号没变。"
+        ),
+        "每边仍是 2 个触点。边界容差仍是 1%。越过上沿仍是 0.5%。确认日仍不要求收盘位于当天振幅上半部，也不要求上影线不超过实体，也不要求阳线，也不要求实体大于前一日，也不要求收盘高于前一日中点。",
+        "默认仍不比当天实体和振幅。只有两段都达标，才把这条留下。",
+        "",
+        "## 3. 改前改后",
+        "",
+        "已保存的不分类三角：开发段 766 个信号、764 笔成交，净胜率 42.5%，T+5 超额 −0.383%（−0.659%～−0.123%）；留出段 485 / 483，45.5%，−0.395%（−1.095%～0.224%）。",
+        (
+            "这次改前与已保存账本一致。"
+            if payload["ledger_match"]
+            else "重新冻结后，改前数字与已保存账本不完全一致。对照以这次同一行情上的成对重放为准，不把差异当成达标。"
+        ),
+        "股票池、分段（开发段到 2023-12-31，留出段到 2026-10-21）、次日开盘和同日样本等权超额都不变。",
+        "",
+        "| 口径 | 时段 | 信号 | 股票 | 有 T+5 成交 | 净胜率 | 平均净收益 | T+5 超额 | 超额95%区间 | 该时段达标 |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|---|",
+    ]
+    for row in payload["rows"]:
+        t5 = row["t5"]
+        lines.append(
+            f"| {row['variant']} | {row['label']} | {row['signals']} | {row['stocks']} | {t5['n']} | "
+            f"{t5['win_rate']}% | {t5['mean_net']}% | {t5['mean_excess']}% | {ci_text(t5['excess_ci95'])} | "
+            f"{'是' if passes(t5) else '否'} |"
+        )
+    lines += ["", "## 是否留下", ""]
+    if payload["meets_validity_standard"]:
+        lines.append("两段都达标。三角扫描默认可以要求确认日实体至少达到当天振幅的一半。联合筛选和精准线默认不改。")
+    else:
+        before = [row for row in payload["rows"] if row["arm"] == "before"]
+        after = [row for row in payload["rows"] if row["arm"] == "after"]
+        lines += [
+            "不把「实体至少达到当天振幅一半」留成默认。当前默认仍不比当天实体和振幅。",
+            "开发段和留出段没有同时达到 T+5 超额均值大于 0 且 95% 下限大于 0。",
+            (
+                f"开发段超额从 {before[0]['t5']['mean_excess']}% 变成 {after[0]['t5']['mean_excess']}%，"
+                f"留出段从 {before[1]['t5']['mean_excess']}% 变成 {after[1]['t5']['mean_excess']}%。"
+            ),
+            "对照是 `triangle_up_breakouts(..., require_breakout_body_at_least_half_range=True)`。默认仍是关闭。当天振幅上半部、上影线不超过实体、阳线确认、实体大于前一日仍不要求。精准线默认仍保持实体大于前一日。",
+        ]
+    lines += [
+        "",
+        "## 限制",
+        "",
+        f"- 重放失败 {len(payload['failures'])} 只，没有换股票。",
+        "- 只比较了「不比当天实体和振幅」和「确认日实体至少达到当天振幅的一半」。没有改成收盘位于当天振幅上半部，也没有改成上影线不超过实体，也没有改成阳线确认。",
+        "- 前复权与幸存者偏差同锁定行情。旗形没有锁定成交，不报胜率。",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    main()

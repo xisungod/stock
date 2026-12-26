@@ -21,6 +21,8 @@ def fixture():
         "low": close - .1, "volume": volume,
     })
     bars.loc[24, "low"] = 10
+    # 默认要求确认日实体大于前一日。其余各根实体是 0.02，确认日加大到 0.04。
+    bars.loc[24, "open"] = 10.06
     bars["ma"] = bars.close.rolling(5).mean()
     line = KeyLine(
         price=10, strength=3, touch_indices=[2, 6, 10],
@@ -30,7 +32,11 @@ def fixture():
     cfg = StrategyConfig(signal_offset=0, min_history_bars=20, ma_period=5,
                          ma_slope_days=3, include_chart=False, max_prebreakout_extension_pct=.20,
                          prebreakout_reject_above_days=None, require_pullback=False,
-                         max_pullback_days=None, require_breakout_volume=True)
+                         max_pullback_days=None, require_breakout_volume=True,
+                         require_bearish_confirm=False, require_lower_close=False,
+                         require_close_below_prior_open=False,
+                         require_close_below_prior_mid=False,
+                         require_open_below_prior_high=False)
     return bars, line, cfg
 
 

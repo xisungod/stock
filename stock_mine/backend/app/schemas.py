@@ -9,7 +9,7 @@ from app.services.strategy import MAX_PULLBACK_DAYS, validate_pullback_days
 MAX_BREAKOUT_AGE = 9
 MIN_BACKTEST_LOOKBACK = 120
 MAX_BACKTEST_LOOKBACK = 1500
-StrategyMode = Literal["combined", "precision_pullback", "flag_breakout"]
+StrategyMode = Literal["combined", "precision_pullback", "flag_breakout", "triangle_breakout"]
 FlagDirection = Literal["all", "descending", "horizontal", "ascending"]
 PrecisionEngine = Literal["legacy", "pivot_fixed", "platform_events"]
 ProviderName = Literal["auto", "adata", "akshare", "sample", "demo", "fake"]
@@ -31,6 +31,18 @@ class RuleDefaults(BaseModel):
     # 「修复后规则 + 偏弱不买」留出段 95% 下限 < 0，没有通过预设标准，因此不默认降级；
     # downgrade 偏弱时买入预警降为观察，off 不评估。
     market_filter: MarketFilter = "risk"
+    # 回踩确认日实体必须严格大于前一日实体。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_body_above_prior: bool = True
+    # 回踩确认日收盘必须严格低于开盘。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_bearish_confirm: bool = True
+    # 回踩确认日收盘必须严格低于前一日收盘。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_lower_close: bool = True
+    # 回踩确认日收盘必须严格低于前一日开盘。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_close_below_prior_open: bool = True
+    # 回踩确认日收盘必须严格低于前一日最高价与最低价的中点。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_close_below_prior_mid: bool = True
+    # 回踩确认日开盘必须严格低于前一日最高价。锁定样本两段 T+5 超额与 95% 下限都大于 0 后留下。
+    require_open_below_prior_high: bool = True
 
 
 def validate_backtest_lookback(value: int) -> int:

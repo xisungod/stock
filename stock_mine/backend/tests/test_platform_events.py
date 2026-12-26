@@ -15,6 +15,14 @@ def config(**changes):
         precision_engine="platform_events", signal_offset=0, min_history_bars=10,
         ma_period=5, ma_slope_days=2, max_line_distance_pct=0,
         max_prebreakout_extension_pct=None, prebreakout_reject_above_days=None,
+        # 夹具每根实体都是 0.02，相等不算大于前一日。实体门槛另有用例。
+        require_body_above_prior=False,
+        # 夹具确认日收盘高于开盘。阴线门槛另有用例。
+        require_bearish_confirm=False,
+        require_lower_close=False,
+        require_close_below_prior_open=False,
+        require_close_below_prior_mid=False,
+        require_open_below_prior_high=False,
     ), **changes)
 
 
@@ -138,6 +146,23 @@ def seeded_engine(closes):
     engine._register(third, third.confirmed, owner=engine.platforms[0])
     engine.index = 7
     return engine
+
+
+def test_stale_line_ignores_a_late_cross_and_keeps_the_line_available():
+    """最新一个点早于 120 根时，这次上穿不开始突破。线仍可被以后的点重画。"""
+    closes = [9.8] * 140
+    closes[130] = 10.2
+    engine = seeded_engine(closes)
+    engine.cfg = config(max_line_staleness_bars=120)
+    for index in range(8, 131):
+        engine.feed(index)
+    platform = engine.platforms[0]
+    assert platform.observation is None
+    assert platform.can_start is True
+    fresh = seeded_engine(closes)
+    for index in range(8, 131):
+        fresh.feed(index)
+    assert fresh.platforms[0].observation is not None
 
 
 def test_plain_cross_enters_watch_without_pullback_and_does_not_use_today_evidence():

@@ -1,0 +1,262 @@
+{
+  "generated_at": "2026-12-26T12:59:58",
+  "meets_validity_standard": false,
+  "retained_as_default": false,
+  "ledger_match": false,
+  "require_breakout_open_below_prior_mid": true,
+  "shift": {
+    "same_event": 457,
+    "new_event": 625,
+    "dropped_event": 794,
+    "date_shifted": 625
+  },
+  "failures": [
+    {
+      "code": "000522",
+      "error": "history too short"
+    },
+    {
+      "code": "000542",
+      "error": "history too short"
+    },
+    {
+      "code": "001365",
+      "error": "history too short"
+    },
+    {
+      "code": "301688",
+      "error": "history too short"
+    },
+    {
+      "code": "301707",
+      "error": "history too short"
+    },
+    {
+      "code": "600001",
+      "error": "history too short"
+    },
+    {
+      "code": "600786",
+      "error": "history too short"
+    },
+    {
+      "code": "600849",
+      "error": "AttributeError: Can only use .dt accessor with datetimelike values"
+    },
+    {
+      "code": "600840",
+      "error": "history too short"
+    },
+    {
+      "code": "603293",
+      "error": "history too short"
+    },
+    {
+      "code": "603435",
+      "error": "history too short"
+    },
+    {
+      "code": "603468",
+      "error": "history too short"
+    },
+    {
+      "code": "688825",
+      "error": "history too short"
+    },
+    {
+      "code": "688828",
+      "error": "history too short"
+    },
+    {
+      "code": "688835",
+      "error": "history too short"
+    }
+  ],
+  "rows": [
+    {
+      "signals": 766,
+      "stocks": 420,
+      "t5": {
+        "n": 764,
+        "mean_net": -0.546,
+        "median_net": -0.8,
+        "win_rate": 42.5,
+        "mean_excess": -0.382,
+        "beat_benchmark_rate": 41.2,
+        "excess_ci95": [
+          -0.657,
+          -0.123
+        ]
+      },
+      "t10": {
+        "n": 764,
+        "mean_net": -0.332,
+        "median_net": -0.913,
+        "win_rate": 44.4,
+        "mean_excess": -0.293,
+        "beat_benchmark_rate": 42.4,
+        "excess_ci95": [
+          -0.866,
+          0.323
+        ]
+      },
+      "t20": {
+        "n": 764,
+        "mean_net": 0.187,
+        "median_net": -1.711,
+        "win_rate": 44.9,
+        "mean_excess": -0.165,
+        "beat_benchmark_rate": 41.1,
+        "excess_ci95": [
+          -1.103,
+          0.767
+        ]
+      },
+      "label": "开发段",
+      "variant": "改前：不和前一日中点比开盘",
+      "arm": "before",
+      "dates": 468
+    },
+    {
+      "signals": 485,
+      "stocks": 338,
+      "t5": {
+        "n": 483,
+        "mean_net": -0.313,
+        "median_net": -0.429,
+        "win_rate": 45.5,
+        "mean_excess": -0.395,
+        "beat_benchmark_rate": 42.7,
+        "excess_ci95": [
+          -1.095,
+          0.224
+        ]
+      },
+      "t10": {
+        "n": 483,
+        "mean_net": -0.705,
+        "median_net": -1.194,
+        "win_rate": 43.7,
+        "mean_excess": -0.58,
+        "beat_benchmark_rate": 41.4,
+        "excess_ci95": [
+          -1.48,
+          0.218
+        ]
+      },
+      "t20": {
+        "n": 483,
+        "mean_net": -0.238,
+        "median_net": -2.364,
+        "win_rate": 40.4,
+        "mean_excess": -0.712,
+        "beat_benchmark_rate": 37.7,
+        "excess_ci95": [
+          -2.031,
+          0.409
+        ]
+      },
+      "label": "留出段",
+      "variant": "改前：不和前一日中点比开盘",
+      "arm": "before",
+      "dates": 278
+    },
+    {
+      "signals": 663,
+      "stocks": 385,
+      "t5": {
+        "n": 663,
+        "mean_net": -0.429,
+        "median_net": -0.743,
+        "win_rate": 43.6,
+        "mean_excess": -0.355,
+        "beat_benchmark_rate": 41.6,
+        "excess_ci95": [
+          -0.795,
+          0.129
+        ]
+      },
+      "t10": {
+        "n": 663,
+        "mean_net": -0.515,
+        "median_net": -1.209,
+        "win_rate": 45.2,
+        "mean_excess": -0.376,
+        "beat_benchmark_rate": 42.5,
+        "excess_ci95": [
+          -0.972,
+          0.335
+        ]
+      },
+      "t20": {
+        "n": 663,
+        "mean_net": 0.252,
+        "median_net": -1.709,
+        "win_rate": 43.9,
+        "mean_excess": -0.176,
+        "beat_benchmark_rate": 41.0,
+        "excess_ci95": [
+          -1.166,
+          0.899
+        ]
+      },
+      "label": "开发段",
+      "variant": "改后：确认日开盘必须严格低于前一日中点",
+      "arm": "after",
+      "dates": 418
+    },
+    {
+      "signals": 419,
+      "stocks": 306,
+      "t5": {
+        "n": 417,
+        "mean_net": -0.12,
+        "median_net": -0.376,
+        "win_rate": 46.5,
+        "mean_excess": 0.053,
+        "beat_benchmark_rate": 45.1,
+        "excess_ci95": [
+          -0.54,
+          0.593
+        ]
+      },
+      "t10": {
+        "n": 417,
+        "mean_net": -0.052,
+        "median_net": -1.04,
+        "win_rate": 44.4,
+        "mean_excess": 0.025,
+        "beat_benchmark_rate": 42.4,
+        "excess_ci95": [
+          -0.851,
+          0.826
+        ]
+      },
+      "t20": {
+        "n": 417,
+        "mean_net": 0.351,
+        "median_net": -1.963,
+        "win_rate": 41.2,
+        "mean_excess": -0.109,
+        "beat_benchmark_rate": 38.4,
+        "excess_ci95": [
+          -1.392,
+          1.064
+        ]
+      },
+      "label": "留出段",
+      "variant": "改后：确认日开盘必须严格低于前一日中点",
+      "arm": "after",
+      "dates": 244
+    }
+  ],
+  "before_dates": {
+    "开发段": 468,
+    "留出段": 278
+  },
+  "after_dates": {
+    "开发段": 418,
+    "留出段": 244
+  },
+  "elapsed_min": 0.3
+}
