@@ -144,6 +144,8 @@ class StrategyConfig:
     require_high_above_prior_high: bool = False
     # 回踩确认日开盘必须高于前一日收盘。False 表示不要求向上跳空。相等不算通过。
     require_open_above_prior_close: bool = False
+    # 回踩确认日开盘必须严格低于前一日收盘。False 表示不要求向下跳空开盘。相等不算通过。
+    require_open_below_prior_close: bool = False
     # 回踩确认日最低价必须高于前一日收盘。False 表示不要求缺口当天不回补。相等不算通过。
     require_low_above_prior_close: bool = False
     # 回踩确认日收盘必须高于前一日开盘。False 表示不和前一日开盘比。相等不算通过。
@@ -304,6 +306,8 @@ class StrategyConfig:
             raise ValueError("require_high_above_prior_high must be a bool")
         if not isinstance(self.require_open_above_prior_close, bool):
             raise ValueError("require_open_above_prior_close must be a bool")
+        if not isinstance(self.require_open_below_prior_close, bool):
+            raise ValueError("require_open_below_prior_close must be a bool")
         if not isinstance(self.require_low_above_prior_close, bool):
             raise ValueError("require_low_above_prior_close must be a bool")
         if not isinstance(self.require_close_above_prior_open, bool):
@@ -1721,7 +1725,7 @@ PULLBACK_CONDITIONS = (
     "lower_close_ok",
     "higher_low_ok", "upper_half_ok", "upper_shadow_ok", "lower_shadow_ok",
     "prior_volume_ok", "lower_prior_volume_ok", "above_prior_high_ok", "higher_high_ok",
-    "gap_up_ok", "unfilled_gap_ok", "above_prior_open_ok", "below_prior_open_ok", "higher_open_ok",
+    "gap_up_ok", "gap_down_ok", "unfilled_gap_ok", "above_prior_open_ok", "below_prior_open_ok", "higher_open_ok",
     "low_above_prior_open_ok", "high_above_prior_open_ok", "open_above_prior_low_ok",
     "close_above_prior_low_ok", "close_below_prior_low_ok", "high_above_prior_low_ok", "high_above_prior_close_ok",
     "open_above_prior_high_ok", "low_above_prior_low_ok", "narrower_range_ok", "wider_range_ok",
@@ -1782,6 +1786,7 @@ def _pullback_conditions(df: pd.DataFrame, line_price: float, breakout: dict[str
         "above_prior_high_ok": _close_above_prior_high(df, cfg),
         "higher_high_ok": _high_above_prior_high(df, cfg),
         "gap_up_ok": _open_above_prior_close(df, cfg),
+        "gap_down_ok": _open_below_prior_close(df, cfg),
         "unfilled_gap_ok": _low_above_prior_close(df, cfg),
         "above_prior_open_ok": _close_above_prior_open(df, cfg),
         "below_prior_open_ok": _close_below_prior_open(df, cfg),
@@ -2391,6 +2396,17 @@ def _open_above_prior_close(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
     opened = float(df["open"].iloc[-1])
     prior = float(df["close"].iloc[-2])
     return bool(np.isfinite(opened) and np.isfinite(prior) and opened > prior)
+
+
+def _open_below_prior_close(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
+    """回踩确认日开盘必须严格低于前一日收盘。规则关闭时直接通过。相等或不够历史都不通过。"""
+    if not cfg.require_open_below_prior_close:
+        return True
+    if len(df) < 2 or "open" not in df.columns or "close" not in df.columns:
+        return False
+    opened = float(df["open"].iloc[-1])
+    prior = float(df["close"].iloc[-2])
+    return bool(np.isfinite(opened) and np.isfinite(prior) and opened < prior)
 
 
 def _high_above_prior_high(df: pd.DataFrame, cfg: StrategyConfig) -> bool:
